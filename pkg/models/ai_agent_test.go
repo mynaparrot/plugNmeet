@@ -1047,6 +1047,102 @@ func TestPrepareRoomCustomProviderStoresAndStrips(t *testing.T) {
 	}
 }
 
+// newAIAgentRoomCreateTestModel returns a room model wired to the real Redis
+// and DB fixtures, so CreateRoom runs through provider validation and
+// credential persistence for the room.
+func newAIAgentRoomCreateTestModel(t *testing.T) (*RoomModel, *AIAgentModel) {
+	t.Helper()
+
+	ds, _ := newRoomInfoTestDb(t)
+	aiModel := testModelWithJetStream(t, &memoryJetStream{entries: map[string][]byte{}})
+	aiModel.appConfig.Insights = &insights.InsightsConfig{Enabled: true}
+
+	return &RoomModel{
+		app:          aiModel.appConfig,
+		ds:           ds,
+		rs:           aiModel.redisService,
+		natsService:  aiModel.natsService,
+		aiAgentModel: aiModel,
+		logger:       aiModel.logger,
+	}, aiModel
+}
+
+// A room may bring a valid xAI custom provider through the room-creation path;
+// an unknown provider or a provider that is not an AI agent is refused before
+// its credentials reach Redis.
+func TestCreateRoomCustomProviderProviders(t *testing.T) {
+	ctx := context.Background()
+	newReq := func(roomId, provider string) *plugnmeet.CreateRoomReq {
+		return &plugnmeet.CreateRoomReq{
+			RoomId: roomId,
+			Metadata: &plugnmeet.RoomMetadata{
+				RoomTitle: "Room",
+				RoomFeatures: &plugnmeet.RoomCreateFeatures{
+					InsightsFeatures: &plugnmeet.InsightsFeatures{
+						IsAllow: true,
+						AiAgentFeatures: &plugnmeet.InsightsAIAgentFeatures{
+							IsAllow:      true,
+							SystemPrompt: "teach fractions",
+							Topic:        "fractions",
+							CustomProvider: &plugnmeet.InsightsAIAgentCustomProvider{
+								Provider:   provider,
+								ApiKey:     "provider-key",
+								Endpoint:   ptrTo("https://gw.example.com/v1"),
+								AuthHeader: ptrTo("x-api-key"),
+							},
+						},
+					},
+				},
+			},
+		}
+	}
+
+	t.Run("xai custom provider is accepted and persisted", func(t *testing.T) {
+		m, aiModel := newAIAgentRoomCreateTestModel(t)
+		const roomId = "room-xai-provider"
+		req := newReq(roomId, "xai")
+
+		code, info, err := m.CreateRoom(ctx, req)
+		if err != nil || code != plugnmeet.StatusCode_SUCCESS || info == nil {
+			t.Fatalf("CreateRoom() = (%v, %+v, %v), want success", code, info, err)
+		}
+		if req.GetMetadata().GetRoomFeatures().GetInsightsFeatures().GetAiAgentFeatures().GetCustomProvider() != nil {
+			t.Error("the custom provider must be stripped from the metadata")
+		}
+
+		stored, err := aiModel.redisService.LoadAIAgentCustomProvider(ctx, roomId)
+		if err != nil || stored == nil {
+			t.Fatalf("stored = %+v (err %v), want the room provider persisted", stored, err)
+		}
+		if stored.Provider != "xai" || stored.APIKey != "provider-key" ||
+			stored.Endpoint != "https://gw.example.com/v1" || stored.AuthHeader != "x-api-key" {
+			t.Errorf("stored = %+v, want the xai credentials and gateway", stored)
+		}
+	})
+
+	for _, tt := range []struct {
+		name     string
+		roomId   string
+		provider string
+	}{
+		{name: "unknown provider", roomId: "room-unknown-provider", provider: "acme-llm"},
+		{name: "non-agent provider", roomId: "room-non-agent-provider", provider: "azure"},
+	} {
+		t.Run(tt.name+" is rejected before persistence", func(t *testing.T) {
+			m, aiModel := newAIAgentRoomCreateTestModel(t)
+			req := newReq(tt.roomId, tt.provider)
+
+			code, info, err := m.CreateRoom(ctx, req)
+			if !errors.Is(err, config.ErrAIAgentInvalidRequest) || code != plugnmeet.StatusCode_INVALID_PARAMETERS || info != nil {
+				t.Fatalf("CreateRoom() = (%v, %+v, %v), want %v", code, info, err, config.ErrAIAgentInvalidRequest)
+			}
+			if stored, err := aiModel.redisService.LoadAIAgentCustomProvider(ctx, tt.roomId); err != nil || stored != nil {
+				t.Fatalf("stored = %+v (err %v), want no credentials persisted", stored, err)
+			}
+		})
+	}
+}
+
 func TestCustomProviderModelOverrides(t *testing.T) {
 	m := newAIAgentTestModel(newAIAgentTestRedis(t))
 	ctx := context.Background()

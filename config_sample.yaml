@@ -292,6 +292,16 @@ insights:
         options:
           endpoint: "https://api.openai.com/v1" # Optional: Override default endpoint
 
+    # xAI Grok Voice: the server-configured xAI API key serves the AI agent's
+    # realtime session plus its summary, speech-eval and vision REST models.
+    # A room may bring its own key instead.
+    # xai:
+    #   - id: "default-xai"
+    #     credentials:
+    #       api_key: "YOUR_XAI_API_KEY"
+    #     options:
+    #       endpoint: "wss://api.grok.com/v1/realtime" # Optional: Override default endpoint
+
     # Realtime avatars (lip-synced video of the AI agent). These accounts are
     # only used when services.ai_agent.options.avatar_provider is set or a room
     # asks for an avatar. A room may bring its own key instead.
@@ -514,6 +524,11 @@ insights:
         # Optional: Gemini Live (BidiGenerateContent) currently requires "v1beta".
         # Leave unset to use the genai SDK default.
         api_version: "v1beta"
+        # Optional: end-of-speech silence window (ms) of Gemini Live's
+        # AutomaticActivityDetection. Quote the integer (GetIntOption reads
+        # string option values). Default "1000"; e.g. "900" tunes end-of-speech
+        # silence without code changes.
+        # silence_duration_ms: "1000"
         # Optional realtime avatar: the agent's voice drives a lip-synced video.
         # A room can override both values; the key comes from the avatar account below unless the room brings its own.
         # avatar_provider: "beyond_presence" # beyond_presence, anam, simli, tavus, heygen, livekit_datastream or websocket
@@ -576,6 +591,12 @@ insights:
     #     # Realtime only: self-hosted servers usually need their own turn
     #     # detection and may not support input transcription.
     #     # turn_detection: "semantic_vad"         # semantic_vad (default), server_vad, none
+    #     # Optional: server_vad end-of-speech silence window (ms). Applies only
+    #     # to turn_detection: "server_vad"; ignored by semantic_vad, manual
+    #     # (none) and Live paths. Quote the integer (GetIntOption reads string
+    #     # option values). Default "1000"; e.g. "900" tunes end-of-speech
+    #     # silence without code changes.
+    #     # silence_duration_ms: "1000"
     #     # input_transcription_model: "gpt-transcribe"  # or "gpt-live-transcribe" (no VAD), "none" disables
     #     # realtime_auth_header: "Authorization"  # e.g. "api-key" for self-hosted gateways
     #   pricing:
@@ -617,6 +638,52 @@ insights:
     #     #   output_price_per_million_tokens: 2.00
     #     # A token-priced realtime_model entry works the same way for the
     #     # Realtime SDK; concrete model names and "default" are the fallbacks.
+
+    # xAI Grok Voice: realtime speech-to-speech plus token-billed REST models
+    # for summaries, speech evaluation and image reading.
+    # ai_agent:
+    #   provider: "xai"
+    #   id: "default-xai"
+    #   options:
+    #     # Session model; blank or "default" uses grok-voice-3.0.
+    #     realtime_model: "grok-voice-3.0"  # default
+    #     # Text model of the rolling summaries and end-of-session synthesis.
+    #     # Leave it unset to keep the deterministic local summary only.
+    #     summarize_model: "grok-4.7"  # default
+    #     # Audio model of the pronunciation examiner; "none" disables speech evaluation.
+    #     # Speech evaluation with grok-4.7 requires xAI team/account access to audio inputs.
+    #     speech_eval_model: "grok-4.7"  # default
+    #     # Multimodal model that reads scanned pages and knowledge images;
+    #     # blank or "default" uses grok-4.7, and "none" disables image reading.
+    #     vision_model: "grok-4.7"  # default
+    #     # Voice of the session; a room's own voice wins. Default: "luna".
+    #     # default_voice: "luna"
+    #   pricing:
+    #     # The realtime session bills the connected duration per minute and
+    #     # ordinary client text items per item, both in the artifact totals.
+    #     # xAI supplies no usage telemetry, so the duration is measured locally.
+    #     realtime_model:
+    #       price_per_minute: 0.08
+    #       price_per_text_item: 0.004
+    #     # Auxiliary REST models bill per token. Price a role key, the concrete
+    #     # model name (grok-4.7), then default; an unpriced modality falls back
+    #     # to the text input rate. Published grok-4.7 rates: $2.00/M input
+    #     # (including images), $0.50/M cached input, $6.00/M output.
+    #     summarize_model:
+    #       input_price_per_million_tokens: 2.00
+    #       cached_input_price_per_million_tokens: 0.50
+    #       output_price_per_million_tokens: 6.00
+    #     # xAI's published grok-4.7 rates do not list a separate audio-input
+    #     # price for speech evaluation; confirm one before setting
+    #     # audio_input_price_per_million_tokens. Until then the audio input
+    #     # falls back to the input rate below.
+    #     speech_eval_model:
+    #       input_price_per_million_tokens: 2.00
+    #       output_price_per_million_tokens: 6.00
+    #     vision_model:
+    #       input_price_per_million_tokens: 2.00
+    #       cached_input_price_per_million_tokens: 0.50
+    #       output_price_per_million_tokens: 6.00
 
 # Custom TURN Server (Optional)
 #turn_server:

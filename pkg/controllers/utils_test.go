@@ -440,6 +440,58 @@ func TestRoomCreateInvalidRequestClassification(t *testing.T) {
 	}
 }
 
+// TestCreateRoomCustomProviderProtoValidation proves room creation accepts any
+// syntactically valid AI-agent provider type, while the provider shape rules
+// still refuse an empty or overlength value.
+func TestCreateRoomCustomProviderProtoValidation(t *testing.T) {
+	newReq := func(provider string) *plugnmeet.CreateRoomReq {
+		return &plugnmeet.CreateRoomReq{
+			RoomId: "room-1",
+			Metadata: &plugnmeet.RoomMetadata{
+				RoomTitle: "Room",
+				RoomFeatures: &plugnmeet.RoomCreateFeatures{
+					InsightsFeatures: &plugnmeet.InsightsFeatures{
+						IsAllow: true,
+						AiAgentFeatures: &plugnmeet.InsightsAIAgentFeatures{
+							IsAllow:      true,
+							SystemPrompt: "teach fractions",
+							Topic:        "fractions",
+							CustomProvider: &plugnmeet.InsightsAIAgentCustomProvider{
+								Provider: provider,
+								ApiKey:   "provider-key",
+							},
+						},
+					},
+				},
+			},
+		}
+	}
+
+	for _, provider := range []string{"xai", "future-provider"} {
+		t.Run(provider, func(t *testing.T) {
+			if err := validateRequest(newReq(provider)); err != nil {
+				t.Fatalf("validateRequest() = %v, want the provider accepted", err)
+			}
+		})
+	}
+
+	for name, provider := range map[string]string{
+		"empty":       "",
+		"over length": strings.Repeat("p", 33),
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := validateRequest(newReq(provider))
+			if err == nil {
+				t.Fatal("validateRequest() = nil, want a shape violation")
+			}
+			var validationErr *protovalidate.ValidationError
+			if !errors.As(err, &validationErr) {
+				t.Fatalf("error %v is not a protovalidate.ValidationError", err)
+			}
+		})
+	}
+}
+
 // TestLtiMessagesAreCurated proves the LTI endpoints answer the LMS consumer with
 // plain English and never with a client i18n key.
 func TestLtiMessagesAreCurated(t *testing.T) {
