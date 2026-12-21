@@ -19,14 +19,14 @@ require (
 	github.com/livekit/server-sdk-go/v2 v2.20.1
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/mynaparrot/plugnmeet-insights v0.0.0-20261220190414-a61664cf587b
-	github.com/mynaparrot/plugnmeet-protocol v1.6.4-0.20261220170541-18856057bffa
+	github.com/mynaparrot/plugnmeet-protocol v1.6.4-0.20261221080548-3516ac95b2df
 	github.com/nats-io/jwt/v2 v2.9.1
 	github.com/nats-io/nats.go v1.56.0
 	github.com/nats-io/nkeys v0.5.1
 	github.com/prometheus/client_golang v1.25.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/sirupsen/logrus v1.10.2
-	github.com/spf13/cast v1.10.0
+	github.com/spf13/cast v1.11.0
 	go.uber.org/fx v1.24.0
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
@@ -37,7 +37,7 @@ require (
 )
 
 require (
-	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2 // indirect
+	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2 // indirect
 	buf.build/go/protoyaml v0.7.0 // indirect
 	cel.dev/cel-go v0.33.2 // indirect
 	cel.dev/expr v0.25.3 // indirect
@@ -45,7 +45,7 @@ require (
 	cloud.google.com/go/auth v0.9.3 // indirect
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
-	github.com/DeRuina/timberjack v1.4.10 // indirect
+	github.com/DeRuina/timberjack v1.4.11 // indirect
 	github.com/Microsoft/cognitive-services-speech-sdk-go v1.53.2 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/at-wat/ebml-go v0.18.0 // indirect
