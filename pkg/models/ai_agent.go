@@ -39,11 +39,8 @@ const (
 	aiAgentEmptyRoomGrace = 20 * time.Second
 	// aiAgentStateTTL expires the shared session state as a safety net: a node that
 	// dies before cleaning up would otherwise report a running agent forever.
-	aiAgentStateTTL = 4 * time.Hour
-	// aiAgentStartWaitTimeout bounds how long a start waits for a stopping, still
-	// starting or replaced session to settle before it gives up.
-	aiAgentStartWaitTimeout = 5 * time.Second
-	aiAgentStartRetryStep   = 100 * time.Millisecond
+	aiAgentStateTTL       = 4 * time.Hour
+	aiAgentStartRetryStep = 100 * time.Millisecond
 	// aiAgentClusterStopTimeout covers the teardown of a session on the hosting
 	// node, which writes the transcript and the summary.
 	aiAgentClusterStopTimeout = 15 * time.Second
@@ -74,6 +71,11 @@ const (
 // aiAgentLockRefresh is when the supervisor renews the leadership lock. A variable
 // so the tests can shorten the interval.
 var aiAgentLockRefresh = 15 * time.Second
+
+// aiAgentStartWaitTimeout bounds how long a start waits for a stopping, still
+// starting or replaced session to settle before leaving the room to another node.
+// A variable so the tests can shorten the wait.
+var aiAgentStartWaitTimeout = 5 * time.Second
 
 // Client API routes are submitted by the Admin's browser through the
 // client_api_submit tool so that the request is validated by the auth router.

@@ -1464,6 +1464,10 @@ func TestStartRefusesAnUnrecoverablePreviousSessionContext(t *testing.T) {
 	if err := m.Start(ctx, "room-1", &plugnmeet.AIAgentStartReq{}); !errors.Is(err, config.ErrAIAgentGeneric) {
 		t.Fatalf("err = %v, want the start refused", err)
 	}
+	// The refused start gave its leadership lock back, so a retry is not blocked.
+	if exists, err := m.rds.Exists(ctx, aiAgentLockKey("room-1")).Result(); err != nil || exists != 0 {
+		t.Fatalf("leadership lock exists = %d (err %v), want it released by the refused start", exists, err)
+	}
 	if js.publishedWith(config.AgentUserUserIdPrefix) {
 		t.Error("the agent was added to the room although the start was refused")
 	}
@@ -1481,6 +1485,16 @@ func shorterLockRefresh(t *testing.T) {
 	previous := aiAgentLockRefresh
 	aiAgentLockRefresh = 10 * time.Millisecond
 	t.Cleanup(func() { aiAgentLockRefresh = previous })
+}
+
+// shorterLeadershipWait makes waitForLeadership give up sooner, so the tests
+// never wait the production five seconds.
+func shorterLeadershipWait(t *testing.T, wait time.Duration) {
+	t.Helper()
+
+	previous := aiAgentStartWaitTimeout
+	aiAgentStartWaitTimeout = wait
+	t.Cleanup(func() { aiAgentStartWaitTimeout = previous })
 }
 
 // takeTestLock takes the room's leadership lock, as a starting session would.
@@ -1511,6 +1525,116 @@ func waitForLockRelease(t *testing.T, m *AIAgentModel, roomId string) {
 	t.Fatalf("the ai agent lock was not released")
 }
 
+// TestLeadershipHeartbeatRenewsAShortTTLLockAndStops proves that the startup
+// heartbeat keeps a short-TTL lock alive past its TTL and that stopping it ends
+// the renewals.
+func TestLeadershipHeartbeatRenewsAShortTTLLockAndStops(t *testing.T) {
+	m := newAIAgentTestModel(newAIAgentTestRedis(t))
+	const roomId = "room-heartbeat"
+	// Lock.Refresh truncates the TTL to whole seconds, so one second is the
+	// shortest lock the heartbeat can renew.
+	lock := m.redisService.NewLock(aiAgentLockKey(roomId), time.Second)
+	if acquired, err := lock.TryLock(context.Background()); err != nil || !acquired {
+		t.Fatalf("TryLock() = %v, %v, want the lock", acquired, err)
+	}
+
+	shorterLockRefresh(t)
+	stop := startAIAgentLeadershipHeartbeat(context.Background(), lock, m.logger, func() {
+		t.Error("the heartbeat reported leadership lost while renewing its own lock")
+	})
+	defer stop()
+
+	time.Sleep(1500 * time.Millisecond)
+	if exists, err := m.rds.Exists(context.Background(), aiAgentLockKey(roomId)).Result(); err != nil || exists != 1 {
+		t.Fatalf("leadership lock exists = %d (err %v), want it renewed past its TTL", exists, err)
+	}
+
+	stop()
+	stop() // the stop closure is idempotent
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if exists, err := m.rds.Exists(context.Background(), aiAgentLockKey(roomId)).Result(); err == nil && exists == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the stopped heartbeat kept renewing the leadership lock")
+}
+
+// TestLeadershipLossDuringStartupCancelsTheStartup proves that a foreign takeover
+// cancels the startup work and that the owner-only final refresh cannot renew a
+// lock this node no longer holds.
+func TestLeadershipLossDuringStartupCancelsTheStartup(t *testing.T) {
+	m := newAIAgentTestModel(newAIAgentTestRedis(t))
+	const roomId = "room-leadership-lost"
+	lock := takeTestLock(t, m, roomId)
+
+	shorterLockRefresh(t)
+	startupCtx, cancelStartup := context.WithCancel(context.Background())
+	defer cancelStartup()
+	stop := startAIAgentLeadershipHeartbeat(context.Background(), lock, m.logger, cancelStartup)
+	defer stop()
+
+	// Another node takes the lock over while the startup work is still blocked.
+	const foreignOwner = "other-owner"
+	if err := m.rds.Set(context.Background(), aiAgentLockKey(roomId), foreignOwner, time.Minute).Err(); err != nil {
+		t.Fatalf("take over the lock: %v", err)
+	}
+	select {
+	case <-startupCtx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("losing leadership did not cancel the startup context")
+	}
+
+	if err := lock.Refresh(context.Background()); err == nil {
+		t.Fatal("Refresh() = nil, want the owner-only refresh refused on the foreign lock")
+	}
+	if got, err := m.rds.Get(context.Background(), aiAgentLockKey(roomId)).Result(); err != nil || got != foreignOwner {
+		t.Fatalf("lock value = %q (err %v), want the foreign owner untouched", got, err)
+	}
+	if ttl, err := m.rds.TTL(context.Background(), aiAgentLockKey(roomId)).Result(); err != nil || ttl < 30*time.Second {
+		t.Fatalf("lock ttl = %v (err %v), want the foreign expiry untouched", ttl, err)
+	}
+}
+
+// TestWaitForLeadership proves that a still-held lock leaves the room to another
+// node, while a lock released during the wait is taken over.
+func TestWaitForLeadership(t *testing.T) {
+	t.Run("still held by another node", func(t *testing.T) {
+		m := newAIAgentTestModel(newAIAgentTestRedis(t))
+		const roomId = "room-wait-held"
+		takeTestLock(t, m, roomId)
+		lock := m.redisService.NewLock(aiAgentLockKey(roomId), aiAgentLockTTL)
+
+		shorterLeadershipWait(t, 300*time.Millisecond)
+		acquired, err := m.waitForLeadership(context.Background(), roomId, lock, m.logger)
+		if err != nil || acquired {
+			t.Fatalf("waitForLeadership() = %v, %v, want false, nil while another node holds the lock", acquired, err)
+		}
+		if exists, err := m.rds.Exists(context.Background(), aiAgentLockKey(roomId)).Result(); err != nil || exists != 1 {
+			t.Fatalf("leadership lock exists = %d (err %v), want the foreign lock kept", exists, err)
+		}
+	})
+
+	t.Run("released while waiting", func(t *testing.T) {
+		m := newAIAgentTestModel(newAIAgentTestRedis(t))
+		const roomId = "room-wait-released"
+		takeTestLock(t, m, roomId)
+		lock := m.redisService.NewLock(aiAgentLockKey(roomId), aiAgentLockTTL)
+
+		// The foreign node releases the lock while this start waits.
+		go func() {
+			time.Sleep(200 * time.Millisecond)
+			_ = m.rds.Del(context.Background(), aiAgentLockKey(roomId)).Err()
+		}()
+		shorterLeadershipWait(t, 2*time.Second)
+		acquired, err := m.waitForLeadership(context.Background(), roomId, lock, m.logger)
+		if err != nil || !acquired {
+			t.Fatalf("waitForLeadership() = %v, %v, want the released lock taken over", acquired, err)
+		}
+	})
+}
+
 // TestSuperviseAgentStopsRefreshingAStoppingAgent proves that a stop releases the
 // leadership lock at once, so the next start of the room is never blocked by a
 // teardown that is still running.
@@ -1520,7 +1644,7 @@ func TestSuperviseAgentStopsRefreshingAStoppingAgent(t *testing.T) {
 	lock := takeTestLock(t, m, clusterTestRoomId)
 
 	shorterLockRefresh(t)
-	go m.superviseAgent(agent.agent, lock, "")
+	go m.superviseAgent(agent.agent, lock, "", nil)
 
 	agent.stop("host_stopped")
 	waitForLockRelease(t, m, clusterTestRoomId)
@@ -1536,7 +1660,7 @@ func TestSuperviseAgentStopsTheAgentOfAReplacedRoomInstance(t *testing.T) {
 	lock := takeTestLock(t, m, clusterTestRoomId)
 
 	shorterLockRefresh(t)
-	go m.superviseAgent(agent.agent, lock, "sid-replaced")
+	go m.superviseAgent(agent.agent, lock, "sid-replaced", nil)
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {

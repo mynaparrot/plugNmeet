@@ -95,13 +95,22 @@ func (m *AIAgentModel) Start(ctx context.Context, roomId string, req *plugnmeet.
 			return err
 		}
 		if !acquired {
-			log.Debug("another server hosts the ai agent for this room")
+			log.Debug("another server hosts or is still starting the ai agent for this room")
 			return nil
 		}
 	}
+
+	// Startup may outlast the lock TTL, so the lock is renewed from the moment it
+	// is held. Losing it cancels the startup work instead of publishing a session
+	// this node no longer owns.
+	startupCtx, cancelStartup := context.WithCancel(m.ctx)
+	stopHeartbeat := startAIAgentLeadershipHeartbeat(m.ctx, redisLock, log, cancelStartup)
+
 	started := false
 	defer func() {
+		stopHeartbeat()
 		if !started {
+			cancelStartup()
 			_ = redisLock.Unlock(m.ctx)
 		}
 	}()
@@ -249,7 +258,7 @@ func (m *AIAgentModel) Start(ctx context.Context, roomId string, req *plugnmeet.
 	}
 
 	agent, err := insightsservice.NewAIAgent(&insightsservice.AIAgentArgs{
-		Ctx:               m.ctx,
+		Ctx:               startupCtx,
 		AppConf:           m.insightsAppConf,
 		AgentUserId:       agentUserId,
 		NatsConn:          m.natsConn,
@@ -292,6 +301,15 @@ func (m *AIAgentModel) Start(ctx context.Context, roomId string, req *plugnmeet.
 		}
 		return config.ErrAIAgentGeneric
 	}
+
+	// Publish the session only while the lock is proven to still be ours, once
+	// the startup heartbeat has exited; the supervisor becomes the only refresher.
+	stopHeartbeat()
+	if err := redisLock.Refresh(m.ctx); err != nil {
+		log.WithError(err).Warn("lost the ai agent leadership during startup")
+		agent.Stop("leadership_lost")
+		return config.ErrAIAgentGeneric
+	}
 	started = true
 
 	m.storeState(roomId, currentSid, agent)
@@ -300,7 +318,7 @@ func (m *AIAgentModel) Start(ctx context.Context, roomId string, req *plugnmeet.
 	// in view-only mode, even when the room was created with unlocked defaults.
 	_ = m.setWorkspaceLockForRoom(roomId, workspaceWhiteboard, true)
 	_ = m.setWorkspaceLockForRoom(roomId, workspaceSharedNotepad, true)
-	go m.superviseAgent(agent, redisLock, currentSid)
+	go m.superviseAgent(agent, redisLock, currentSid, cancelStartup)
 
 	log.WithField("agentUserId", agent.AgentUserID()).Info("ai agent started")
 	return nil
@@ -658,13 +676,56 @@ func (m *AIAgentModel) updateStoredRuntimeState(roomId string, state plugnmeet.A
 	}
 }
 
+// startAIAgentLeadershipHeartbeat renews the room's leadership lock while the
+// startup work runs. onLost runs if a renewal shows the lock is no longer ours.
+// The returned stop exits the loop, waits for it and is idempotent.
+func startAIAgentLeadershipHeartbeat(ctx context.Context, lock *redisservice.Lock, log *logrus.Entry, onLost func()) func() {
+	hbCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(aiAgentLockRefresh)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-hbCtx.Done():
+				return
+			case <-ticker.C:
+				err := lock.Refresh(hbCtx)
+				if err == nil {
+					continue
+				}
+				// A stop cancels hbCtx, which interrupts an in-flight refresh.
+				if hbCtx.Err() == nil {
+					log.WithError(err).Warn("lost the ai agent leadership during startup")
+					if onLost != nil {
+						onLost()
+					}
+				}
+				return
+			}
+		}
+	}()
+
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
 // superviseAgent keeps the leadership lock fresh and releases it on teardown.
 // The lock is given back the moment the session ends, so the next start of the
-// room is never blocked by a stop that is still winding down.
-func (m *AIAgentModel) superviseAgent(agent *insightsservice.AIAgent, lock *redisservice.Lock, roomSid string) {
+// room is never blocked by a stop that is still winding down. It owns the
+// startup context, so the session's context is cancelled when it ends.
+func (m *AIAgentModel) superviseAgent(agent *insightsservice.AIAgent, lock *redisservice.Lock, roomSid string, cancel context.CancelFunc) {
 	ticker := time.NewTicker(aiAgentLockRefresh)
 	defer ticker.Stop()
-	defer func() { _ = lock.Unlock(m.ctx) }()
+	defer func() {
+		_ = lock.Unlock(m.ctx)
+		if cancel != nil {
+			cancel()
+		}
+	}()
 
 	for {
 		select {
@@ -885,8 +946,9 @@ func isLiveRoomState(state *aiAgentRoomState, currentSid string) bool {
 
 // waitForLeadership waits out a session that is still stopping, still starting on
 // another node, or a lock left behind by a replaced room instance. It reports
-// whether this node may start the agent; false with a nil error means another node
-// runs it, and an error means nothing runs and the start failed.
+// whether this node may start the agent: false with a nil error means another
+// node hosts the session or is still starting it, and an error means the start
+// failed.
 func (m *AIAgentModel) waitForLeadership(ctx context.Context, roomId string, lock *redisservice.Lock, log *logrus.Entry) (bool, error) {
 	retry := time.NewTicker(aiAgentStartRetryStep)
 	defer retry.Stop()
@@ -898,8 +960,20 @@ func (m *AIAgentModel) waitForLeadership(ctx context.Context, roomId string, loc
 		case <-ctx.Done():
 			return false, config.ErrAIAgentGeneric
 		case <-deadline.C:
-			log.Warn("could not take over the ai agent leadership")
-			return false, config.ErrAIAgentGeneric
+			// The lock may have been released just before the deadline, so one last
+			// attempt decides between taking over and leaving the room to another start.
+			acquired, err := lock.TryLock(ctx)
+			if err != nil {
+				log.WithError(err).Error("leader election failed")
+				return false, config.ErrAIAgentGeneric
+			}
+			if acquired {
+				return true, nil
+			}
+			// The lock is still held, which means another node is still starting the
+			// session rather than that the start failed: the caller leaves the room to it.
+			log.Debug("another server is still starting the ai agent for this room")
+			return false, nil
 		case <-retry.C:
 			// A session that appears here is the answer: another node started it, or
 			// the stopping one is gone and its lock is about to be released.
