@@ -650,35 +650,19 @@ insights:
     #     # Text model of the rolling summaries and end-of-session synthesis.
     #     # Leave it unset to keep the deterministic local summary only.
     #     summarize_model: "grok-4.7"  # default
-    #     # Audio model of the pronunciation examiner; "none" disables speech evaluation.
-    #     # Speech evaluation with grok-4.7 requires xAI team/account access to audio inputs.
-    #     speech_eval_model: "grok-4.7"  # default
+    #     speech_eval_model: "none" # grok model don't support audio
     #     # Multimodal model that reads scanned pages and knowledge images;
     #     # blank or "default" uses grok-4.7, and "none" disables image reading.
     #     vision_model: "grok-4.7"  # default
     #     # Voice of the session; a room's own voice wins. Default: "luna".
     #     # default_voice: "luna"
     #   pricing:
-    #     # The realtime session bills the connected duration per minute and
-    #     # ordinary client text items per item, both in the artifact totals.
-    #     # xAI supplies no usage telemetry, so the duration is measured locally.
     #     realtime_model:
     #       price_per_minute: 0.08
     #       price_per_text_item: 0.004
-    #     # Auxiliary REST models bill per token. Price a role key, the concrete
-    #     # model name (grok-4.7), then default; an unpriced modality falls back
-    #     # to the text input rate. Published grok-4.7 rates: $2.00/M input
-    #     # (including images), $0.50/M cached input, $6.00/M output.
     #     summarize_model:
     #       input_price_per_million_tokens: 2.00
     #       cached_input_price_per_million_tokens: 0.50
-    #       output_price_per_million_tokens: 6.00
-    #     # xAI's published grok-4.7 rates do not list a separate audio-input
-    #     # price for speech evaluation; confirm one before setting
-    #     # audio_input_price_per_million_tokens. Until then the audio input
-    #     # falls back to the input rate below.
-    #     speech_eval_model:
-    #       input_price_per_million_tokens: 2.00
     #       output_price_per_million_tokens: 6.00
     #     vision_model:
     #       input_price_per_million_tokens: 2.00
