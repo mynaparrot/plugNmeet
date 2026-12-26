@@ -263,7 +263,7 @@ func (m *RoomModel) FetchPastRooms(userCtx context.Context, r *plugnmeet.FetchPa
 			JoinedParticipants: rr.JoinedParticipants,
 			WebhookUrl:         rr.WebhookUrl,
 			Created:            rr.Created.Format(time.RFC3339),
-			Ended:              rr.Ended.Format(time.RFC3339),
+			Ended:              rr.FormatEnded(time.RFC3339),
 		}
 		if an, err := m.ds.GetAnalyticByRoomTableId(rr.ID); err == nil && an != nil {
 			room.AnalyticsFileId = &an.ArtifactId

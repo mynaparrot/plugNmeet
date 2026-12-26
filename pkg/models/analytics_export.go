@@ -89,8 +89,8 @@ func (m *AnalyticsModel) ExportAnalytics(roomId, sid, meta string, endedAt time.
 func (m *AnalyticsModel) markStillConnectedUsersAsLeft(room *dbmodels.RoomInfo, endedAt time.Time, log *logrus.Entry) {
 	endedMs := endedAt.UnixMilli()
 	source := "endedAt parameter"
-	if !room.Ended.IsZero() {
-		endedMs = room.Ended.UnixMilli()
+	if roomEnded, ok := room.EndedAt(); ok {
+		endedMs = roomEnded.UnixMilli()
 		source = "db recorded room end time"
 	}
 	log.WithField("source", source).Debugf("using room end time %d for synthetic participant_left events", endedMs)
@@ -157,7 +157,7 @@ func (m *AnalyticsModel) exportAnalyticsToJSON(room *dbmodels.RoomInfo, metadata
 		RoomId:       room.RoomId,
 		RoomTitle:    room.RoomTitle,
 		RoomCreation: room.Created.Unix(),
-		RoomEnded:    room.Ended.Unix(),
+		RoomEnded:    room.EndedUnix(),
 		EnabledE2Ee:  metadata.GetRoomFeatures().GetEndToEndEncryptionFeatures().GetIsEnabled(),
 		Events:       []*plugnmeet.AnalyticsEventData{},
 	}

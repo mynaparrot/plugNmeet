@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/livekit/protocol/livekit"
 	"github.com/mynaparrot/plugnmeet-protocol/plugnmeet"
@@ -158,5 +159,93 @@ func TestGetActiveBreakoutRoomsByParentRef(t *testing.T) {
 	// an empty reference must not degrade into "all running breakout rooms"
 	if rooms, err := ds.GetActiveBreakoutRoomsByParentRef(ctx, ""); err != nil || rooms != nil {
 		t.Fatalf("empty reference = (%v, %v), want (nil, nil)", rooms, err)
+	}
+}
+
+func TestRoomInfoEndedAndModifiedDefaults(t *testing.T) {
+	ds, gdb := newRoomInfoTestDb(t)
+
+	room := &dbmodels.RoomInfo{RoomId: "room-1", Sid: "sid-1", IsRunning: 1}
+	if err := gdb.Create(room).Error; err != nil {
+		t.Fatalf("failed to create room row: %v", err)
+	}
+
+	var reloaded dbmodels.RoomInfo
+	if err := gdb.First(&reloaded, room.ID).Error; err != nil {
+		t.Fatalf("failed to reload room row: %v", err)
+	}
+	if reloaded.Ended != nil {
+		t.Fatalf("ended = %v, want nil for a new room", *reloaded.Ended)
+	}
+	if reloaded.Modified.IsZero() {
+		t.Fatal("modified = zero, want the column default to be set on insert")
+	}
+
+	// stopping a running room records ended
+	reloaded.IsRunning = 0
+	if _, err := ds.UpdateRoomStatus(&reloaded); err != nil {
+		t.Fatalf("failed to stop the room: %v", err)
+	}
+	var stopped dbmodels.RoomInfo
+	if err := gdb.First(&stopped, room.ID).Error; err != nil {
+		t.Fatalf("failed to reload the stopped room: %v", err)
+	}
+	if stopped.Ended == nil || stopped.Ended.IsZero() {
+		t.Fatalf("ended = %v, want a recorded end time for a stopped room", stopped.Ended)
+	}
+
+	// a breakout room cloned from the stopped parent starts without ended
+	child := &dbmodels.RoomInfo{RoomId: "room-1-bk", Sid: "sid-1-bk", ParentRoomID: "room-1"}
+	if err := ds.CloneParentRoomInfoForBreakout(room.ID, child); err != nil {
+		t.Fatalf("failed to clone the breakout room: %v", err)
+	}
+	if child.Ended != nil {
+		t.Fatalf("ended = %v, want nil for a cloned breakout room", *child.Ended)
+	}
+	if child.Modified.IsZero() {
+		t.Fatal("modified = zero, want the cloned breakout room's modified to be initialized")
+	}
+}
+
+func TestRoomInfoEndedHelpers(t *testing.T) {
+	ended := time.Date(2024, 5, 6, 7, 8, 9, 0, time.UTC)
+	cases := []struct {
+		name          string
+		ended         *time.Time
+		wantAt        time.Time
+		wantOK        bool
+		wantFormatted string
+		wantUnix      int64
+		wantUnixMilli int64
+	}{
+		{name: "nil", ended: nil, wantFormatted: "0000-00-00 00:00:00"},
+		{name: "legacy zero", ended: new(time.Time), wantFormatted: "0000-00-00 00:00:00"},
+		{
+			name:          "set",
+			ended:         &ended,
+			wantAt:        ended,
+			wantOK:        true,
+			wantFormatted: ended.Format(time.RFC3339),
+			wantUnix:      ended.Unix(),
+			wantUnixMilli: ended.UnixMilli(),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			room := &dbmodels.RoomInfo{Ended: tc.ended}
+			at, ok := room.EndedAt()
+			if ok != tc.wantOK || !at.Equal(tc.wantAt) {
+				t.Fatalf("EndedAt() = (%v, %v), want (%v, %v)", at, ok, tc.wantAt, tc.wantOK)
+			}
+			if got := room.FormatEnded(time.RFC3339); got != tc.wantFormatted {
+				t.Errorf("FormatEnded() = %q, want %q", got, tc.wantFormatted)
+			}
+			if got := room.EndedUnix(); got != tc.wantUnix {
+				t.Errorf("EndedUnix() = %d, want %d", got, tc.wantUnix)
+			}
+			if got := room.EndedUnixMilli(); got != tc.wantUnixMilli {
+				t.Errorf("EndedUnixMilli() = %d, want %d", got, tc.wantUnixMilli)
+			}
+		})
 	}
 }

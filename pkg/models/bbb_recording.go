@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/mynaparrot/plugnmeet-protocol/bbbapiwrapper"
 )
@@ -63,9 +62,7 @@ func (m *BBBApiWrapperModel) GetRecordings(host string, r *bbbapiwrapper.GetReco
 		if mInfo, err := m.ds.GetRoomInfoBySid(v.RoomSid.String, nil); err == nil && mInfo != nil {
 			recording.Name = mInfo.RoomTitle
 			recording.StartTime = mInfo.Created.UnixMilli()
-			if !mInfo.Ended.Equal(time.Time{}) {
-				recording.EndTime = mInfo.Ended.UnixMilli()
-			}
+			recording.EndTime = mInfo.EndedUnixMilli()
 			recording.Participants = uint64(mInfo.JoinedParticipants)
 		}
 		if size, err := strconv.ParseFloat(v.Size, 32); err == nil {

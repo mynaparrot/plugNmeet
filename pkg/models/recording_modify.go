@@ -90,7 +90,7 @@ func (m *RecordingModel) addRecordingInfoToDB(r *plugnmeet.RecorderToPlugNmeet, 
 		ExtraData: map[string]string{
 			"meeting-title":   roomInfo.RoomTitle,
 			"meeting-created": roomInfo.Created.Format(time.RFC3339),
-			"meeting-ended":   fmt.Sprint(roomInfo.Ended.Format(time.RFC3339)),
+			"meeting-ended":   roomInfo.FormatEnded(time.RFC3339),
 		},
 	}
 	if marshal, err := protojson.Marshal(metadata); err == nil {
@@ -125,7 +125,7 @@ func (m *RecordingModel) addRecordingInfoFile(r *plugnmeet.RecorderToPlugNmeet, 
 		RoomTitle:        roomInfo.RoomTitle,
 		RoomSid:          roomInfo.Sid,
 		RoomCreationTime: roomInfo.CreationTime,
-		RoomEnded:        roomInfo.Ended.UnixMilli(),
+		RoomEnded:        roomInfo.EndedUnixMilli(),
 		RecordingId:      r.RecordingId,
 		RecorderId:       r.RecorderId,
 		FilePath:         r.FilePath,

@@ -89,7 +89,7 @@ func (m *ArtifactModel) GetArtifactInfoByArtifactId(artifactId string) (*plugnme
 			JoinedParticipants: roomInfo.JoinedParticipants,
 			WebhookUrl:         roomInfo.WebhookUrl,
 			Created:            roomInfo.Created.Format("2006-01-02 15:04:05"),
-			Ended:              roomInfo.Ended.Format("2006-01-02 15:04:05"),
+			Ended:              roomInfo.FormatEnded("2006-01-02 15:04:05"),
 		}
 	}
 

@@ -102,7 +102,7 @@ func (m *RecordingModel) RecordingInfo(req *plugnmeet.RecordingInfoReq) (*plugnm
 				JoinedParticipants: roomInfo.JoinedParticipants,
 				WebhookUrl:         roomInfo.WebhookUrl,
 				Created:            roomInfo.Created.Format("2006-01-02 15:04:05"),
-				Ended:              roomInfo.Ended.Format("2006-01-02 15:04:05"),
+				Ended:              roomInfo.FormatEnded("2006-01-02 15:04:05"),
 			}
 			if an, err := m.ds.GetAnalyticByRoomTableId(roomInfo.ID); err == nil && an != nil {
 				pastRoomInfo.AnalyticsFileId = &an.ArtifactId

@@ -20,7 +20,7 @@ type Recording struct {
 	CreationTime     int64          `gorm:"column:creation_time;type:int(10);not null;autoCreateTime"`
 	RoomCreationTime int64          `gorm:"column:room_creation_time;type:int(10);not null;default:0"`
 	Created          time.Time      `gorm:"column:created;type:datetime;not null;default:current_timestamp()"`
-	Modified         time.Time      `gorm:"column:modified;type:datetime;not null;default:'0000-00-00 00:00:00';autoUpdateTime"`
+	Modified         time.Time      `gorm:"column:modified;type:datetime;not null;default:current_timestamp();autoUpdateTime"`
 
 	RoomInfo RoomInfo `gorm:"foreignKey:room_sid;references:sid;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT"`
 }
