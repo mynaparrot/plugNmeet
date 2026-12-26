@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.6.1](https://github.com/mynaparrot/plugNmeet/compare/v2.6.0...v2.6.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **ai-agent:** guide diagram tool to draw small, readable diagrams ([7932d37](https://github.com/mynaparrot/plugNmeet/commit/7932d37883129b8cb24effb44368616e0c9f8881))
+* **ai-agent:** prevent whiteboard overlap, continue on next page when full ([2a9d18c](https://github.com/mynaparrot/plugNmeet/commit/2a9d18ccbfaa5d9f3a1cd69f062d8ad923948eb1))
+* **db:** replace zero datetime defaults ([672ab65](https://github.com/mynaparrot/plugNmeet/commit/672ab65afb47380806c367abc1e87138f688b2f2))
+
 ## [2.6.0](https://github.com/mynaparrot/plugNmeet/compare/v2.5.7...v2.6.0) (2026-12-21)
 
 
