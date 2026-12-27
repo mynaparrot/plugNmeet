@@ -233,6 +233,7 @@ github.com/mynaparrot/plugnmeet-insights v0.0.0-20261223113222-7b86a1ac12d0 h1:v
 github.com/mynaparrot/plugnmeet-insights v0.0.0-20261223113222-7b86a1ac12d0/go.mod h1:rWHlSuDZK2VUgWnFkrg1VfkM+JwqGVxQuCJmdEYXkuY=
 github.com/mynaparrot/plugnmeet-protocol v1.7.0 h1:KyBaM/79P1Rc2BQBP4UWB0WwIhqU2wRTaJwCdfjv5wI=
 github.com/mynaparrot/plugnmeet-protocol v1.7.0/go.mod h1:MPaffBR5ptcp1gic+BKckye3P3UVjUAvUB3lHHVA4vo=
+github.com/mynaparrot/plugnmeet-protocol/v2 v2.0.1/go.mod h1:5BJCYyWlSINzxIjAS8fy4dNWtpkJOaqzYpc35/kHk9k=
 github.com/nats-io/jwt/v2 v2.9.1 h1:LR8ZF+fcRyMva3mhD9hPbS2biOY00lltFwEWTKGB82E=
 github.com/nats-io/jwt/v2 v2.9.1/go.mod h1:4vSurP5EQJuBLhMRyyn6BIrviDzS7NTdygvkW6Eqq9g=
 github.com/nats-io/nats.go v1.56.0 h1:z1p2yNGsIEoz1j6QhRMmZi4WEiaPBXBeg6qMIM27wzY=
