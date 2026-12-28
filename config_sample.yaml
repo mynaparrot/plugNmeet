@@ -137,10 +137,20 @@ redis_info:
 #    - localhost:7002
 
 database_info:
-  # Database driver to use: "mysql" (default, MySQL/MariaDB) or "sqlite".
-  # More drivers may be added in the future.
+  # Database driver to use: "mysql" (default, MySQL/MariaDB), "postgres"
+  # (PostgreSQL; "postgresql" is accepted as an alias) or "sqlite".
   driver_name: mysql
-  # MySQL/MariaDB connection settings (ignored when driver_name is "sqlite").
+  # Example for PostgreSQL behind a Patroni + HAProxy primary endpoint:
+  # driver_name: postgres
+  # host: "pg-haproxy-primary.local"
+  # port: 5432
+  # username: "user"
+  # password: "password"
+  # db: "plugnmeet"
+  # prefix: "pnm_"
+  # ssl_mode: "require"
+  # Connection settings. Ignored when driver_name is "sqlite".
+  # Use port 3306 for MySQL/MariaDB and port 5432 for PostgreSQL.
   host: db
   port: 3306
   username: "root"
@@ -148,24 +158,33 @@ database_info:
   # Database name. For SQLite this is the database file path, e.g.
   # "./data/plugnmeet.db" (it may also be ":memory:" or a "file:" URI).
   db: "plugnmeet"
+  # Table name prefix.
   prefix: "pnm_"
+  # PostgreSQL SSL mode: disable, allow, prefer, require, verify-ca or
+  # verify-full. Default is prefer (try SSL, fall back to plaintext).
+  # Use require or verify-full in production. (PostgreSQL only.)
+  ssl_mode: "prefer"
   # Character set: https://github.com/go-sql-driver/mysql?tab=readme-ov-file#charset
+  # (MySQL/MariaDB only.)
   charset: "utf8mb4"
   # Time zone: https://github.com/go-sql-driver/mysql?tab=readme-ov-file#loc
+  # Used as "loc" for MySQL/MariaDB and as "TimeZone" for PostgreSQL.
   loc: "UTC"
   # Maximum connection lifetime. Default is 4 minutes.
   conn_max_lifetime: 4m
   # Maximum number of open connections. Default is 10 for MySQL/MariaDB and
-  # 1 for SQLite (a single writer avoids "database is locked" errors).
+  # PostgreSQL, and 1 for SQLite (a single writer avoids "database is locked"
+  # errors).
   max_open_conns: 10
-  # Connection timeout. Default is 3s. (MySQL/MariaDB only.)
+  # Connection timeout. Default is 3s. Used by MySQL/MariaDB and PostgreSQL
+  # (PostgreSQL connect_timeout is in whole seconds, rounded up, minimum 1).
   connect_timeout: 3s
   # Read/write timeout, disabled by default. (MySQL/MariaDB only.)
   # read_timeout: 60s
   # write_timeout: 60s
   # Optional SQLite settings (used only when driver_name is "sqlite").
-  # SQLite ignores host, port, username, password, charset, loc and the
-  # connect/read/write timeouts above; "db" must be set to the database path.
+  # SQLite ignores host, port, username, password, ssl_mode, charset, loc and
+  # the connect/read/write timeouts above; "db" must be set to the database path.
   # Replicas and failover are not supported with SQLite.
   # sqlite:
   #   # Journal mode: DELETE, TRUNCATE, PERSIST, MEMORY, WAL or OFF.
@@ -180,7 +199,19 @@ database_info:
   #   # Transaction lock mode: DEFERRED, IMMEDIATE or EXCLUSIVE.
   #   # Default: immediate.
   #   txlock: "immediate"
-  # Optional Read Replicas (MySQL/MariaDB only)
+  # Optional read replicas, supported for MySQL/MariaDB and PostgreSQL.
+  # SELECT queries are sent to a random replica, writes always go to the primary.
+  # Replicas may lag behind the primary, so reads immediately after a write may
+  # return stale data. Unset username, password, port and ssl_mode inherit the
+  # primary values.
+  # Example for PostgreSQL behind HAProxy (read-only endpoint):
+#  replicas:
+#    - host: "pg-haproxy-replica.local"
+#      port: 5432
+#      username: "user"
+#      password: "password"
+#      ssl_mode: "require"   # optional, inherits database_info.ssl_mode
+  # Example for MySQL/MariaDB:
 #  replicas:
 #    - host: "replica-db-host-1"
 #      port: 3306
@@ -190,7 +221,11 @@ database_info:
 #      port: 3306
 #      username: "user"
 #      password: "password"
-  # Optional priority-based failover.
+  # Optional priority-based failover (MySQL/MariaDB only).
+  # "failover" and "galera_check" are MySQL/MariaDB-specific and are rejected
+  # with the postgres or sqlite drivers. For PostgreSQL HA point host/port at a
+  # Patroni + HAProxy (or Pgpool-II) primary endpoint; it always routes to the
+  # current primary.
 #  failover:
 #    hosts:            # tried in order after the primary host
 #      - host: "failover-db-host-1"
@@ -201,7 +236,7 @@ database_info:
 #    health_check_interval: 5s # 0 disables, and then no failback happens
 #    failback: true            # return to the primary once it is healthy again
 #    failback_delay: 60s       # primary must stay healthy this long first (needs health monitor)
-#    galera_check: true        # set false for non-Galera servers
+#    galera_check: true        # MySQL/MariaDB + Galera only; set false for non-Galera servers
 
 nats_info:
   nats_urls:
