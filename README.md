@@ -87,7 +87,7 @@ Full server API documentation is available in the [API Docs](https://www.plugnme
 **Requirements:**
 1.  A properly configured **LiveKit** instance.
 2.  **Redis** for caching and messaging.
-3.  **MariaDB** or **MySQL** for data storage.
+3.  **MariaDB** or **MySQL** for data storage, or **SQLite** as a lightweight single-node alternative.
 4.  (Optional) `libreoffice` & `mupdf-tools` for office file support in the whiteboard.
 
 Create a `config.yaml` from the `config_sample.yaml` and modify it with your environment details.

@@ -49,13 +49,13 @@ func (t *RoomArtifactType) Scan(value interface{}) error {
 }
 
 type RoomArtifact struct {
-	ID          uint64           `gorm:"column:id;primaryKey;autoIncrement"`
+	ID          uint64           `gorm:"column:id;type:integer;primaryKey;autoIncrement"`
 	ArtifactId  string           `gorm:"column:artifact_id;type:varchar(64);not null;uniqueIndex:idx_artifact_id"`
-	RoomTableID uint64           `gorm:"column:room_table_id;type:int(11);not null"`
-	RoomId      string           `gorm:"column:room_id;type:varchar(255);not null;index:idx_room_id"`
-	Type        RoomArtifactType `gorm:"column:type;type:varchar(100);not null;index:idx_type"`
+	RoomTableID uint64           `gorm:"column:room_table_id;type:integer;not null"`
+	RoomId      string           `gorm:"column:room_id;type:varchar(255);not null;index:idx_artifacts_room_id"`
+	Type        RoomArtifactType `gorm:"column:type;type:varchar(100);not null;index:idx_artifacts_type"`
 	Metadata    string           `gorm:"column:metadata;type:json"`
-	Created     time.Time        `gorm:"column:created;type:datetime;not null;default:current_timestamp();autoCreateTime"`
+	Created     time.Time        `gorm:"column:created;type:timestamp;not null;default:current_timestamp;autoCreateTime"`
 
 	RoomInfo RoomInfo `gorm:"foreignKey:room_table_id;references:id;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT"`
 }
