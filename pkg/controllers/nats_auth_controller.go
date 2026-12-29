@@ -199,25 +199,27 @@ func (s *NatsAuthController) setPermissionForClient(data *plugnmeet.PlugNmeetTok
 	}
 	waitForApproval := meta.GetWaitForApproval()
 
-	stream, durableName, err := s.natsService.CreateUserConsumer(roomId, userId, waitForApproval)
-	if err != nil {
+	if err := s.natsService.CreateUserConsumer(roomId, userId, waitForApproval); err != nil {
 		s.logUserFailure(roomId, userId, "failed to create user consumer", err)
 		return config.ErrAuthUnexpected
 	}
 
-	pubAllow := jwt.StringList{
-		"$JS.API.INFO",
-		// permission for consumer (JetStream)
-		fmt.Sprintf("$JS.API.CONSUMER.INFO.%s.%s", stream, durableName),
-		fmt.Sprintf("$JS.API.CONSUMER.MSG.NEXT.%s.%s", stream, durableName),
-		fmt.Sprintf("$JS.ACK.%s.%s.>", stream, durableName),
+	pubAllow, subAllow := s.clientPermissions(roomId, userId, waitForApproval)
+	claims.Permissions = jwt.Permissions{
+		Pub: jwt.Permission{Allow: pubAllow},
+		Sub: jwt.Permission{Allow: subAllow},
+	}
 
+	return nil
+}
+
+func (s *NatsAuthController) clientPermissions(roomId, userId string, waitForApproval bool) (jwt.StringList, jwt.StringList) {
+	pubAllow := jwt.StringList{
 		// permission to publish messages to the system (JetStream)
 		fmt.Sprintf("%s.%s.%s", s.app.NatsInfo.Subjects.SystemJsWorker, roomId, userId),
 		// permission to publish messages to the system (core pub/sub)
 		fmt.Sprintf("%s.%s.%s", s.app.NatsInfo.Subjects.SystemCoreWorker, roomId, userId),
 	}
-
 	subAllow := jwt.StringList{
 		fmt.Sprintf("%s%s.%s.>", nats.InboxPrefix, roomId, userId),
 	}
@@ -239,12 +241,7 @@ func (s *NatsAuthController) setPermissionForClient(data *plugnmeet.PlugNmeetTok
 		)
 	}
 
-	claims.Permissions = jwt.Permissions{
-		Pub: jwt.Permission{Allow: pubAllow},
-		Sub: jwt.Permission{Allow: subAllow},
-	}
-
-	return nil
+	return pubAllow, subAllow
 }
 
 // logUserFailure logs an operational auth failure once, at the failure site.

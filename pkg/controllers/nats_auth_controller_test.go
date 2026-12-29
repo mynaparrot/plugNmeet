@@ -8,6 +8,7 @@ import (
 	"github.com/mynaparrot/plugnmeet-server/pkg/config"
 	"github.com/mynaparrot/plugnmeet-server/pkg/models"
 	"github.com/nats-io/jwt/v2"
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/micro"
 	"github.com/nats-io/nkeys"
 	"github.com/sirupsen/logrus"
@@ -110,4 +111,66 @@ func TestNatsAuthHandleClaimsMapsInvalidToken(t *testing.T) {
 	if !errors.Is(err, config.ErrAuthTokenInvalid) {
 		t.Fatalf("expected %v, got %v", config.ErrAuthTokenInvalid, err)
 	}
+}
+
+func TestClientPermissionsExcludeJetStreamAPI(t *testing.T) {
+	ac := &NatsAuthController{
+		app: &config.AppConfig{
+			NatsInfo: config.NatsInfo{
+				Subjects: config.NatsSubjects{
+					SystemJsWorker:   "sysJs",
+					SystemCoreWorker: "sysCore",
+					Chat:             "chat",
+					Whiteboard:       "whiteboard",
+					DataChannel:      "dataChannel",
+					SystemPublic:     "sysPublic",
+				},
+			},
+		},
+	}
+
+	approvedPub, approvedSub := ac.clientPermissions("room1", "user1", false)
+	waitingPub, waitingSub := ac.clientPermissions("room1", "user1", true)
+
+	for _, perms := range []jwt.StringList{approvedPub, waitingPub, approvedSub, waitingSub} {
+		for _, subject := range perms {
+			if strings.HasPrefix(subject, "$JS.") {
+				t.Fatalf("client permissions must not allow JetStream API subject %q", subject)
+			}
+		}
+	}
+
+	for _, subject := range []string{"sysJs.room1.user1", "sysCore.room1.user1", "chat.room1", "whiteboard.room1", "dataChannel.room1"} {
+		if !containsString(approvedPub, subject) {
+			t.Fatalf("approved publish permissions missing %q: %#v", subject, approvedPub)
+		}
+	}
+	if containsString(waitingPub, "chat.room1") || containsString(waitingPub, "whiteboard.room1") || containsString(waitingPub, "dataChannel.room1") {
+		t.Fatalf("waiting user should not have room publish permissions: %#v", waitingPub)
+	}
+	for _, subject := range []string{
+		nats.InboxPrefix + "room1.user1.>",
+		"sysPublic.room1",
+		"chat.room1",
+		"whiteboard.room1",
+		"dataChannel.room1",
+	} {
+		if !containsString(approvedSub, subject) {
+			t.Fatalf("approved subscribe permissions missing %q: %#v", subject, approvedSub)
+		}
+	}
+	for _, subject := range []string{"sysPublic.room1", "chat.room1", "whiteboard.room1", "dataChannel.room1"} {
+		if containsString(waitingSub, subject) {
+			t.Fatalf("waiting user should not have room subscribe permission %q: %#v", subject, waitingSub)
+		}
+	}
+}
+
+func containsString(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
 }

@@ -21,16 +21,21 @@ const (
 	maxTranscodingAckWait = time.Minute * 10
 )
 
-func (s *NatsService) CreateSystemJsWorkerStreamWithConsumer(ctx context.Context, prefix string, log *logrus.Entry) (jetstream.Consumer, error) {
-	stream, err := s.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
+func (s *NatsService) systemJsWorkerStreamConfig() jetstream.StreamConfig {
+	return jetstream.StreamConfig{
 		Name:        s.app.NatsInfo.Subjects.SystemJsWorker,
 		Description: "plugNmeet system worker",
 		Replicas:    s.app.NatsInfo.NumReplicas,
 		Retention:   jetstream.WorkQueuePolicy,
+		NoAck:       true,
 		Subjects: []string{
 			fmt.Sprintf("%s.*.*", s.app.NatsInfo.Subjects.SystemJsWorker),
 		},
-	})
+	}
+}
+
+func (s *NatsService) CreateSystemJsWorkerStreamWithConsumer(ctx context.Context, prefix string, log *logrus.Entry) (jetstream.Consumer, error) {
+	stream, err := s.js.CreateOrUpdateStream(ctx, s.systemJsWorkerStreamConfig())
 	if err != nil {
 		log.WithError(err).Error("error creating system worker stream")
 		return nil, err
@@ -85,11 +90,7 @@ func (s *NatsService) PurgeRoomMessagesFromStream(roomId string) error {
 	)
 }
 
-// CreateUserConsumer creates a single consumer per user.
-// A user waiting for approval only receives private system messages.
-func (s *NatsService) CreateUserConsumer(roomId, userId string, waitForApproval bool) (stream string, durableName string, err error) {
-	durableName = fmt.Sprintf(DurableNameTpl, roomId, userId)
-
+func (s *NatsService) userConsumerConfig(roomId, userId string, waitForApproval bool) jetstream.ConsumerConfig {
 	var filterSubjects []string
 	if waitForApproval {
 		filterSubjects = []string{
@@ -104,20 +105,19 @@ func (s *NatsService) CreateUserConsumer(roomId, userId string, waitForApproval 
 		}
 	}
 
-	_, err = s.js.CreateOrUpdateConsumer(s.ctx, s.app.NatsInfo.RoomStreamName, jetstream.ConsumerConfig{
-		Durable:        durableName,
+	return jetstream.ConsumerConfig{
+		Durable:        fmt.Sprintf(DurableNameTpl, roomId, userId),
+		DeliverSubject: fmt.Sprintf("_INBOX.%s.%s.events", roomId, userId),
 		DeliverPolicy:  jetstream.DeliverNewPolicy,
-		AckPolicy:      jetstream.AckExplicitPolicy,
-		AckWait:        30 * time.Second,
-		MaxDeliver:     5,
-		MaxAckPending:  1000,
+		AckPolicy:      jetstream.AckNonePolicy,
 		FilterSubjects: filterSubjects,
-	})
-	if err != nil {
-		return "", "", err
 	}
+}
 
-	return s.app.NatsInfo.RoomStreamName, durableName, nil
+// CreateUserConsumer creates a single consumer per user. A user waiting for approval only receives private system messages.
+func (s *NatsService) CreateUserConsumer(roomId, userId string, waitForApproval bool) error {
+	_, err := s.js.CreateOrUpdateConsumer(s.ctx, s.app.NatsInfo.RoomStreamName, s.userConsumerConfig(roomId, userId, waitForApproval))
+	return err
 }
 
 func (s *NatsService) CreateTranscoderStreamWithConsumer(ctx context.Context, log *logrus.Entry) error {
