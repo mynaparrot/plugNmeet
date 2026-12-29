@@ -242,6 +242,7 @@ func (r *Router) registerAPIRoutes() {
 
 	api.Post("/endRoom", r.ctrl.RoomController.HandleEndRoomForAPI)
 	api.Post("/changeVisibility", r.ctrl.RoomController.HandleChangeVisibilityForAPI)
+	api.Post("/updateRoomTemplate", r.ctrl.RoomController.HandleUpdateRoomTemplateForAPI)
 	api.Post("/enableSipDialIn", r.ctrl.RoomController.HandleEnableRoomSipDialIn)
 	api.Post("/externalDisplayLink", r.ctrl.RoomController.HandleExternalDisplayLink)
 	api.Post("/externalMediaPlayer", r.ctrl.RoomController.HandleExternalMediaPlayer)

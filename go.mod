@@ -12,14 +12,14 @@ require (
 	github.com/goccy/go-json v0.12.0
 	github.com/goccy/go-yaml v1.19.2
 	github.com/gofiber/fiber/v3 v3.8.0
-	github.com/gofiber/template/html/v3 v3.1.2
+	github.com/gofiber/template/html/v3 v3.1.3
 	github.com/google/uuid v1.6.0
 	github.com/jordic/lti v0.0.0-20160211051708-2c756eacbab9
 	github.com/livekit/protocol v1.54.1
 	github.com/livekit/server-sdk-go/v2 v2.20.1
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/mynaparrot/plugnmeet-insights v0.0.0-20261223113222-7b86a1ac12d0
-	github.com/mynaparrot/plugnmeet-protocol v1.7.0
+	github.com/mynaparrot/plugnmeet-protocol v1.7.1-0.20261229230805-bb0bdb0237dc
 	github.com/nats-io/jwt/v2 v2.9.1
 	github.com/nats-io/nats.go v1.56.0
 	github.com/nats-io/nkeys v0.5.1
@@ -63,8 +63,8 @@ require (
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-sql-driver/mysql v1.11.0 // indirect
 	github.com/gofiber/schema v1.11.2 // indirect
-	github.com/gofiber/template/v2 v2.1.8 // indirect
-	github.com/gofiber/utils/v2 v2.6.6 // indirect
+	github.com/gofiber/template/v2 v2.2.1 // indirect
+	github.com/gofiber/utils/v2 v2.6.7 // indirect
 	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
 	github.com/golang/groupcache v0.0.0-20210331224755-41bb18bfe9da // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
@@ -150,7 +150,7 @@ require (
 	google.golang.org/grpc v1.85.0 // indirect
 	gopkg.in/hraban/opus.v2 v2.0.0-20230925203106-0188a62cb302 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
-	gorm.io/driver/mysql v1.6.0 // indirect
+	gorm.io/driver/mysql v1.6.1 // indirect
 	gorm.io/plugin/dbresolver v1.6.2 // indirect
 	mvdan.cc/sh/v3 v3.15.0 // indirect
 )

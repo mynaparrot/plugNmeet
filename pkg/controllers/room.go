@@ -234,6 +234,28 @@ func (rc *RoomController) HandleChangeVisibilityForAPI(c fiber.Ctx) error {
 	return utils.SendCommonProtobufResponse(c, true, config.MsgSuccess)
 }
 
+func (rc *RoomController) HandleUpdateRoomTemplateForAPI(c fiber.Ctx) error {
+	isAdmin := fiber.Locals[bool](c, "isAdmin")
+	roomId := fiber.Locals[string](c, "roomId")
+
+	if !isAdmin {
+		return utils.SendCommonErrorProtobufResponse(c, config.ErrRoomOnlyAdmin.Error(), plugnmeet.StatusCode_PERMISSION_DENIED)
+	}
+
+	req := new(plugnmeet.UpdateRoomTemplateReq)
+	if err := proto.Unmarshal(c.Body(), req); err != nil {
+		return utils.SendCommonErrorProtobufResponse(c, config.ErrRoomInvalidRequest.Error(), plugnmeet.StatusCode_INVALID_PARAMETERS)
+	}
+	req.RoomId = roomId
+
+	statusCode, err := rc.RoomModel.UpdateRoomTemplate(req)
+	if err != nil {
+		return utils.SendCommonErrorProtobufResponse(c, err.Error(), statusCode)
+	}
+
+	return utils.SendCommonProtobufResponse(c, true, config.MsgSuccess)
+}
+
 func (rc *RoomController) HandleEnableRoomSipDialIn(c fiber.Ctx) error {
 	isAdmin := fiber.Locals[bool](c, "isAdmin")
 	roomId := fiber.Locals[string](c, "roomId")

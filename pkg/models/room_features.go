@@ -48,6 +48,40 @@ func (m *RoomModel) ChangeVisibility(r *plugnmeet.ChangeVisibilityRes) (plugnmee
 	return plugnmeet.StatusCode_SUCCESS, nil
 }
 
+func (m *RoomModel) UpdateRoomTemplate(r *plugnmeet.UpdateRoomTemplateReq) (plugnmeet.StatusCode, error) {
+	log := m.logger.WithFields(logrus.Fields{
+		"roomId": r.RoomId,
+		"method": "UpdateRoomTemplate",
+	})
+
+	roomMeta, err := m.natsService.GetRoomMetadataStruct(r.RoomId)
+	if err != nil {
+		log.WithError(err).Errorln("failed to get room metadata")
+		return plugnmeet.StatusCode_INTERNAL_SERVER_ERROR, config.ErrRoomUnexpectedError
+	}
+	if roomMeta == nil {
+		log.Warnln("room metadata not found")
+		return plugnmeet.StatusCode_ROOM_NOT_FOUND, config.ErrRoomNotFound
+	}
+
+	templateFeatures := roomMeta.RoomFeatures.TemplateFeatures
+
+	if templateFeatures.DisableRuntimeChange {
+		log.Warnln("template change is disabled for this room")
+		return plugnmeet.StatusCode_PERMISSION_DENIED, config.ErrRoomTemplateDisabled
+	}
+
+	templateFeatures.TemplateId = r.TemplateId
+	templateFeatures.Revision = uint64(time.Now().UnixMilli())
+
+	if err := m.natsService.UpdateAndBroadcastRoomMetadata(r.RoomId, roomMeta); err != nil {
+		log.WithError(err).Errorln("failed to update and broadcast room metadata")
+		return plugnmeet.StatusCode_INTERNAL_SERVER_ERROR, config.ErrRoomUnexpectedError
+	}
+
+	return plugnmeet.StatusCode_SUCCESS, nil
+}
+
 // aiAgentControlsWorkspace reports whether the AI agent owns the whiteboard and
 // shared notepad of the room, so a manual client change must be rejected: in a
 // 1-on-1 session room the agent is the only one who may show, hide or unlock a

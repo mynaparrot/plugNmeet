@@ -1,15 +1,20 @@
 package controllers
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/mynaparrot/plugnmeet-protocol/plugnmeet"
 	"github.com/mynaparrot/plugnmeet-server/pkg/config"
+	"github.com/mynaparrot/plugnmeet-server/pkg/models"
+	natsservice "github.com/mynaparrot/plugnmeet-server/pkg/services/nats"
+	logrusTest "github.com/sirupsen/logrus/hooks/test"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -79,6 +84,7 @@ func TestRoomControllerAdminOnlyGuards(t *testing.T) {
 	}{
 		{name: "end room", h: rc.HandleEndRoomForAPI},
 		{name: "change visibility", h: rc.HandleChangeVisibilityForAPI},
+		{name: "update room template", h: rc.HandleUpdateRoomTemplateForAPI},
 		{name: "enable sip dial in", h: rc.HandleEnableRoomSipDialIn},
 		{name: "create ingress", h: rc.HandleCreateIngress},
 		{name: "external display link", h: rc.HandleExternalDisplayLink},
@@ -99,9 +105,60 @@ func TestRoomControllerAdminOnlyGuards(t *testing.T) {
 
 func TestRoomControllerInvalidRequest(t *testing.T) {
 	rc := &RoomController{}
-	app := newRoomTestApp(rc.HandleChangeVisibilityForAPI, roomTestLocals{isAdmin: true, roomId: "room-1"})
+	tests := []struct {
+		name string
+		h    fiber.Handler
+	}{
+		{name: "change visibility", h: rc.HandleChangeVisibilityForAPI},
+		{name: "update room template", h: rc.HandleUpdateRoomTemplateForAPI},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := newRoomTestApp(tt.h, roomTestLocals{isAdmin: true, roomId: "room-1"})
+			decodeRoomCommonError(t, sendRoomTestRequest(t, app, "not-a-protobuf-body"), http.StatusBadRequest, config.ErrRoomInvalidRequest.Error())
+		})
+	}
+}
 
-	decodeRoomCommonError(t, sendRoomTestRequest(t, app, "not-a-protobuf-body"), http.StatusBadRequest, config.ErrRoomInvalidRequest.Error())
+func TestUpdateRoomTemplateControllerUsesTokenRoomId(t *testing.T) {
+	logger, hook := logrusTest.NewNullLogger()
+	ttl := 2 * time.Hour
+	appCnf := &config.AppConfig{NatsInfo: config.NatsInfo{DefaultTTL: &ttl}}
+	nats := natsservice.New(natsservice.Args{
+		Ctx:    context.Background(),
+		App:    appCnf,
+		Js:     offlineNatsJetStream{},
+		Logger: logger,
+	})
+	rc := &RoomController{
+		RoomModel: models.NewRoomModel(models.RoomModelArgs{
+			Ctx:         context.Background(),
+			App:         appCnf,
+			NatsService: nats,
+			Logger:      logger,
+		}),
+	}
+
+	body, err := proto.Marshal(&plugnmeet.UpdateRoomTemplateReq{RoomId: "another-room", TemplateId: "stage"})
+	if err != nil {
+		t.Fatalf("failed to marshal request: %v", err)
+	}
+	app := newRoomTestApp(rc.HandleUpdateRoomTemplateForAPI, roomTestLocals{isAdmin: true, roomId: "room-1"})
+	resp := sendRoomTestRequest(t, app, string(body))
+	resp.Body.Close()
+
+	foundTokenRoomId := false
+	for _, entry := range hook.AllEntries() {
+		if entry.Data["roomId"] == "another-room" {
+			t.Fatal("model received the request room ID instead of the token room ID")
+		}
+		if entry.Data["roomId"] == "room-1" {
+			foundTokenRoomId = true
+		}
+	}
+	if !foundTokenRoomId {
+		t.Fatal("model did not receive the token room ID")
+	}
 }
 
 func TestRoomControllerRoomIdMismatch(t *testing.T) {

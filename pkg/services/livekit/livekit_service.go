@@ -2,7 +2,9 @@ package livekitservice
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/livekit/protocol/livekit"
@@ -157,16 +159,41 @@ func (s *LivekitService) LoadParticipantInfo(roomId string, identity string) (*l
 	return participant, nil
 }
 
+// isParticipantNotFound reports whether LiveKit refused the removal because the participant does not exist.
+// LiveKit also uses the not_found code for a missing room, so check the message as well.
+func isParticipantNotFound(err error) bool {
+	var serverErr lksdk.ServerError
+	if !errors.As(err, &serverErr) || string(serverErr.Code()) != "not_found" {
+		return false
+	}
+	return strings.Contains(serverErr.Msg(), "participant does not exist")
+}
+
+// removeParticipantWithRevokeTS removes one identity and revokes its tokens.
+// The first request carries an explicit revoke_token_ts, which LiveKit rejects if it is more than 60s off its own clock;
+// on error it retries once without the timestamp so LiveKit falls back to its default one minute leeway.
+func (s *LivekitService) removeParticipantWithRevokeTS(ctx context.Context, roomId, identity string) (*livekit.RemoveParticipantResponse, error) {
+	res, err := s.lkc.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{
+		Room:          roomId,
+		Identity:      identity,
+		RevokeTokenTs: time.Now().Unix(),
+	})
+	if err == nil || isParticipantNotFound(err) {
+		return res, err
+	}
+
+	return s.lkc.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{
+		Room:     roomId,
+		Identity: identity,
+	})
+}
+
 // RemoveParticipant will send a request to livekit to remove user and its native twin if one exists.
 func (s *LivekitService) RemoveParticipant(roomId string, userId string) (*livekit.RemoveParticipantResponse, error) {
-	data := livekit.RoomParticipantIdentity{
-		Room:     roomId,
-		Identity: userId,
-	}
 	ctx, cancel := context.WithTimeout(s.ctx, time.Second*10)
 	defer cancel()
 
-	res, err := s.lkc.RemoveParticipant(ctx, &data)
+	res, err := s.removeParticipantWithRevokeTS(ctx, roomId, userId)
 	if err != nil {
 		return nil, err
 	}
@@ -174,13 +201,9 @@ func (s *LivekitService) RemoveParticipant(roomId string, userId string) (*livek
 	// Also remove the native twin in hybrid mode.
 	twinIdentity := config.GetNativeTwinIdentity(userId)
 	if twinIdentity != userId {
-		twinData := livekit.RoomParticipantIdentity{
-			Room:     roomId,
-			Identity: twinIdentity,
-		}
 		twinCtx, twinCancel := context.WithTimeout(s.ctx, time.Second*10)
 		defer twinCancel()
-		if _, twinErr := s.lkc.RemoveParticipant(twinCtx, &twinData); twinErr != nil {
+		if _, twinErr := s.removeParticipantWithRevokeTS(twinCtx, roomId, twinIdentity); twinErr != nil {
 			s.logger.WithError(twinErr).WithFields(logrus.Fields{
 				"roomId":       roomId,
 				"userId":       userId,
@@ -189,7 +212,7 @@ func (s *LivekitService) RemoveParticipant(roomId string, userId string) (*livek
 		}
 	}
 
-	return res, err
+	return res, nil
 }
 
 func (s *LivekitService) CreateIngress(req *livekit.CreateIngressRequest) (*livekit.IngressInfo, error) {

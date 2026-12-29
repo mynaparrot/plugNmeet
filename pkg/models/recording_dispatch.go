@@ -148,6 +148,18 @@ func (m *RecordingModel) DispatchRecorderTask(req *plugnmeet.RecordingReq) error
 	return nil
 }
 
+func appendRecorderQuery(token string, req *plugnmeet.RecordingReq, log *logrus.Entry) string {
+	if customDesign := req.GetCustomDesign(); customDesign != "" {
+		log.Info("appending custom design to access token")
+		token += "&custom_design=" + url.QueryEscape(customDesign)
+	}
+	if templateId := req.GetRecorderBotOptions().GetTemplateId(); templateId != "" {
+		log.Infof("appending templateId: %s", templateId)
+		token += "&template=" + url.QueryEscape(templateId)
+	}
+	return token
+}
+
 func (m *RecordingModel) addTokenAndRecorder(ctx context.Context, req *plugnmeet.RecordingReq, rq *plugnmeet.PlugNmeetToRecorder, userId string, log *logrus.Entry) error {
 	log = log.WithFields(logrus.Fields{
 		"userId": userId,
@@ -183,14 +195,7 @@ func (m *RecordingModel) addTokenAndRecorder(ctx context.Context, req *plugnmeet
 			log.WithError(err).Errorln("error getting pnm token")
 			return config.ErrRecordingOperationFailed
 		}
-		rq.AccessToken = token
-
-		// if we have custom design, then we'll set custom design with token
-		// don't need to change anything in the recorder.
-		if req.CustomDesign != nil && *req.CustomDesign != "" {
-			log.Info("appending custom design to access token")
-			rq.AccessToken += "&custom_design=" + url.QueryEscape(*req.CustomDesign)
-		}
+		rq.AccessToken = appendRecorderQuery(token, req, log)
 	}
 
 	log.WithField("recorderId", recorderId).Info("successfully added token and selected recorder")

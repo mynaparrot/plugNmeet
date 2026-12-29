@@ -71,6 +71,7 @@ var (
 	ErrRoomIdNotAllowed      = errors.New("room.errors.room-id-not-allowed")
 	ErrRoomPreassignedLimit  = errors.New("room.errors.preassigned-limit")
 	ErrRoomPreassignedUser   = errors.New("room.errors.preassigned-user")
+	ErrRoomTemplateDisabled  = errors.New("room.errors.template-change-disabled")
 )
 
 // User and join-token errors are returned to clients; their values are i18n keys
