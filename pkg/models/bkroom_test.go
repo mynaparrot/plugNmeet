@@ -310,9 +310,9 @@ const installDumpTablePrefix = "pnm_"
 
 // createTestSchemaFromInstallDump recreates the requested tables from
 // root/sql_dump/install.sql, so tests exercise the real project schema
-// instead of a hand-maintained copy. dbmodels tags target MySQL (e.g.
-// DEFAULT current_timestamp()), which rules out AutoMigrate, so the column
-// definitions of each MySQL CREATE TABLE block are reused as-is.
+// instead of a hand-maintained copy. The dbmodels tags are portable, but the
+// MySQL dump column definitions are still reused as-is (with the MySQL-only
+// bits rewritten for SQLite) because install.sql is the canonical schema.
 func createTestSchemaFromInstallDump(t *testing.T, gdb *gorm.DB, tables ...string) {
 	t.Helper()
 
@@ -336,7 +336,7 @@ func createTestSchemaFromInstallDump(t *testing.T, gdb *gorm.DB, tables ...strin
 // block. Indexes, unique keys, foreign keys and ENGINE clauses are skipped;
 // only the MySQL bits used by the current dump are rewritten (the
 // auto-increment id, current_timestamp() defaults, the inline ON UPDATE
-// clause and UNSIGNED). Returns "" when the table is not in the dump.
+// clause and UNSIGNED, if present). Returns "" when the table is not in the dump.
 func sqliteDDLFromInstallDump(dump, table string) string {
 	start := strings.Index(dump, "CREATE TABLE IF NOT EXISTS `"+installDumpTablePrefix+table+"`")
 	if start < 0 {

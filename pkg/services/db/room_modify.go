@@ -146,7 +146,7 @@ func (s *DatabaseService) IncrementOrDecrementNumParticipants(sId, operator stri
 		return 0, errors.New("invalid operator for IncrementOrDecrementNumParticipants")
 	}
 	update := map[string]interface{}{
-		"joined_participants": gorm.Expr("GREATEST(CAST(joined_participants AS SIGNED)" + operator + " 1, 0)"),
+		"joined_participants": gorm.Expr("CASE WHEN joined_participants " + operator + " 1 < 0 THEN 0 ELSE joined_participants " + operator + " 1 END"),
 	}
 
 	result := s.db.Model(&dbmodels.RoomInfo{}).Where("sid = ?", sId).Updates(update)
