@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/mynaparrot/plugnmeet-protocol/connections"
+	"github.com/mynaparrot/plugnmeet-protocol/plugnmeet"
 	"github.com/sirupsen/logrus"
 
 	"github.com/mynaparrot/plugnmeet-server/pkg/config"
+	"github.com/mynaparrot/plugnmeet-server/pkg/helpers"
 	natsservice "github.com/mynaparrot/plugnmeet-server/pkg/services/nats"
 	redisservice "github.com/mynaparrot/plugnmeet-server/pkg/services/redis"
 )
@@ -144,6 +146,51 @@ func TestOnAfterBkRoomEndedRefreshesParentRoomEmptyTimeout(t *testing.T) {
 			}
 			if want := int64(len(tt.remainingRooms)); count != want {
 				t.Fatalf("breakout room count is %d, want %d", count, want)
+			}
+		})
+	}
+}
+
+// TestEndBreakoutRoomRejectsMismatchedTarget locks in that an end request only
+// ends a room that really is a breakout child of the requesting parent session;
+// anything else leaves the breakout room registry untouched.
+func TestEndBreakoutRoomRejectsMismatchedTarget(t *testing.T) {
+	const (
+		parentRoomId  = "parent-room"
+		breakoutId    = "parent-room-1"
+		parentTableId = 42
+	)
+	parentMeta := &plugnmeet.RoomMetadata{
+		RoomTitle:    "parent",
+		RoomFeatures: &plugnmeet.RoomCreateFeatures{BreakoutRoomFeatures: &plugnmeet.BreakoutRoomFeatures{IsActive: true}},
+	}
+
+	tests := breakoutTargetCases(helpers.FormatBreakoutParentRoomRef(parentRoomId, parentTableId))
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			js := newBucketJetStream()
+			if tt.seedParent {
+				js.seedRoom(t, parentRoomId, parentTableId, parentMeta)
+			}
+			if tt.seedTargetMeta {
+				js.seedRoom(t, breakoutId, 43, tt.targetMeta)
+			}
+			m := newBreakoutTestModel(t, js)
+			seedBreakoutRegistry(t, m, parentRoomId, breakoutId)
+
+			// rm is left nil: reaching proceedToEndBkRoom would panic, so a clean
+			// rejection also proves that EndRoom was never called.
+			err := m.EndBreakoutRoom(context.Background(), &plugnmeet.EndBreakoutRoomReq{
+				RoomId:         parentRoomId,
+				BreakoutRoomId: breakoutId,
+			})
+			if err == nil {
+				t.Fatal("EndBreakoutRoom() error = nil, want a rejection")
+			}
+			room, getErr := m.rs.GetBreakoutRoom(parentRoomId, breakoutId)
+			if getErr != nil || room == "" {
+				t.Fatalf("breakout room registry entry = (%q, %v), want it left untouched", room, getErr)
 			}
 		})
 	}

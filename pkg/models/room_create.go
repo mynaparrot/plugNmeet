@@ -204,6 +204,24 @@ func (m *RoomModel) handleExistingRoom(r *plugnmeet.CreateRoomReq, roomDbInfo *d
 		return nil, nil
 	}
 
+	// A breakout room may only reuse the active room that is exactly the same
+	// breakout child of the same parent session; any other existing room must
+	// neither be returned as success nor be overwritten in the DB.
+	if r.GetMetadata().GetIsBreakoutRoom() {
+		var existingMeta *plugnmeet.RoomMetadata
+		if rInfo.Metadata != "" {
+			existingMeta, err = m.natsService.UnmarshalRoomMetadata(rInfo.Metadata)
+			if err != nil {
+				log.WithError(err).Error("failed to unmarshal existing room metadata")
+				return nil, config.ErrBkRoomUnexpectedError
+			}
+		}
+		if !isBreakoutChildOfParent(existingMeta, r.GetMetadata().GetParentRoomId()) {
+			log.WithField("requested_parent_room_id", r.GetMetadata().GetParentRoomId()).Error("existing active room is not the requested breakout room")
+			return nil, config.ErrBkRoomUnexpectedError
+		}
+	}
+
 	if rInfo.DbTableId != roomDbInfo.ID {
 		log.WithFields(logrus.Fields{
 			"nats_db_id": rInfo.DbTableId,

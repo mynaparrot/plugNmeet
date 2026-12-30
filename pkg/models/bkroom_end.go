@@ -31,6 +31,14 @@ func (m *BreakoutRoomModel) EndBreakoutRoom(ctx context.Context, r *plugnmeet.En
 		log.Warn("breakout room not found; nothing to end")
 		return config.ErrBkRoomNotFound
 	}
+
+	// Only end the target when it really is a breakout room of this exact parent session.
+	// Automatic child cleanup on parent-room end is not affected.
+	if _, err = m.validateBreakoutChildOfParent(r.RoomId, r.BreakoutRoomId); err != nil {
+		log.WithError(err).Warn("breakout room validation failed; refusing to end room")
+		return err
+	}
+
 	m.proceedToEndBkRoom(ctx, r.BreakoutRoomId, r.RoomId, log)
 	return nil
 }

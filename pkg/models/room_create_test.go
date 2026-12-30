@@ -14,6 +14,8 @@ import (
 	"github.com/mynaparrot/plugnmeet-protocol/plugnmeet"
 	"github.com/mynaparrot/plugnmeet-protocol/utils"
 	"github.com/mynaparrot/plugnmeet-server/pkg/config"
+	"github.com/mynaparrot/plugnmeet-server/pkg/dbmodels"
+	"github.com/mynaparrot/plugnmeet-server/pkg/helpers"
 	"github.com/sirupsen/logrus"
 )
 
@@ -491,6 +493,111 @@ func TestValidatePreassignedBreakoutRoomsUsesNormalizedServerMax(t *testing.T) {
 		m.setRoomDefaults(r)
 		if err := m.validatePreassignedBreakoutRooms(r, m.logger); err != nil {
 			t.Fatalf("unexpected refusal: %v", err)
+		}
+	})
+}
+
+// TestHandleExistingRoomRejectsMismatchedBreakoutMetadata locks in that a create
+// request for a breakout room only reuses the active room when it is the same
+// breakout child of the same parent session; any other live room is refused
+// instead of being handed back as the requested breakout room.
+func TestHandleExistingRoomRejectsMismatchedBreakoutMetadata(t *testing.T) {
+	const childRoomId = "parent-room-1"
+	requestedRef := helpers.FormatBreakoutParentRoomRef("parent-room", 42)
+
+	tests := []struct {
+		name       string
+		existing   *plugnmeet.RoomMetadata
+		requested  *plugnmeet.RoomMetadata
+		wantReused bool
+	}{
+		{
+			name:      "independent active room is rejected",
+			existing:  &plugnmeet.RoomMetadata{RoomTitle: "independent"},
+			requested: &plugnmeet.RoomMetadata{IsBreakoutRoom: true, ParentRoomId: requestedRef},
+		},
+		{
+			name:       "same parent session child is reused",
+			existing:   &plugnmeet.RoomMetadata{RoomTitle: "child", IsBreakoutRoom: true, ParentRoomId: requestedRef},
+			requested:  &plugnmeet.RoomMetadata{IsBreakoutRoom: true, ParentRoomId: requestedRef},
+			wantReused: true,
+		},
+		{
+			name:      "child of another parent session is rejected",
+			existing:  &plugnmeet.RoomMetadata{RoomTitle: "child", IsBreakoutRoom: true, ParentRoomId: helpers.FormatBreakoutParentRoomRef("parent-room", 43)},
+			requested: &plugnmeet.RoomMetadata{IsBreakoutRoom: true, ParentRoomId: requestedRef},
+		},
+		{
+			name:      "child of another parent room is rejected",
+			existing:  &plugnmeet.RoomMetadata{RoomTitle: "child", IsBreakoutRoom: true, ParentRoomId: helpers.FormatBreakoutParentRoomRef("other-room", 42)},
+			requested: &plugnmeet.RoomMetadata{IsBreakoutRoom: true, ParentRoomId: requestedRef},
+		},
+		{
+			name:      "requested breakout without parent reference is rejected",
+			existing:  &plugnmeet.RoomMetadata{RoomTitle: "child", IsBreakoutRoom: true, ParentRoomId: requestedRef},
+			requested: &plugnmeet.RoomMetadata{IsBreakoutRoom: true},
+		},
+		{
+			name:       "ordinary room reuse is unchanged",
+			existing:   &plugnmeet.RoomMetadata{RoomTitle: "independent"},
+			requested:  &plugnmeet.RoomMetadata{RoomTitle: "independent"},
+			wantReused: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			js := newBucketJetStream()
+			js.seedRoom(t, childRoomId, 7, tt.existing)
+			logger := logrus.New()
+			logger.SetLevel(logrus.PanicLevel)
+			m := &RoomModel{
+				natsService: newBreakoutTestNats(t, js),
+				logger:      logger.WithField("model", "room"),
+			}
+			req := &plugnmeet.CreateRoomReq{RoomId: childRoomId, Metadata: tt.requested}
+			roomDbInfo := &dbmodels.RoomInfo{ID: 7, RoomId: childRoomId, RoomTitle: "child"}
+
+			info, err := m.handleExistingRoom(req, roomDbInfo, logger.WithField("method", "test"))
+			if tt.wantReused {
+				if err != nil {
+					t.Fatalf("handleExistingRoom() error = %v, want the existing room", err)
+				}
+				if info == nil || info.RoomId != childRoomId {
+					t.Fatalf("handleExistingRoom() = %+v, want the existing room %q", info, childRoomId)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("handleExistingRoom() = %+v, want an error", info)
+			}
+			if info != nil {
+				t.Fatalf("handleExistingRoom() = %+v, want no room info on rejection", info)
+			}
+		})
+	}
+
+	// A stale DB record without an active NATS room must still fall through so a
+	// fresh session can be created, even for a breakout room request.
+	t.Run("stale db record without active room falls through", func(t *testing.T) {
+		logger := logrus.New()
+		logger.SetLevel(logrus.PanicLevel)
+		m := &RoomModel{
+			natsService: newBreakoutTestNats(t, newBucketJetStream()),
+			logger:      logger.WithField("model", "room"),
+		}
+		req := &plugnmeet.CreateRoomReq{
+			RoomId:   childRoomId,
+			Metadata: &plugnmeet.RoomMetadata{IsBreakoutRoom: true, ParentRoomId: requestedRef},
+		}
+		roomDbInfo := &dbmodels.RoomInfo{ID: 7, RoomId: childRoomId, RoomTitle: "child"}
+
+		info, err := m.handleExistingRoom(req, roomDbInfo, logger.WithField("method", "test"))
+		if err != nil {
+			t.Fatalf("handleExistingRoom() error = %v, want no error for a stale record", err)
+		}
+		if info != nil {
+			t.Fatalf("handleExistingRoom() = %+v, want (nil, nil) for a stale record", info)
 		}
 	})
 }

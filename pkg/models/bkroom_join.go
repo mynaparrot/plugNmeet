@@ -35,15 +35,16 @@ func (m *BreakoutRoomModel) JoinBreakoutRoom(ctx context.Context, r *plugnmeet.J
 		return "", err
 	}
 
-	// Fetch the parent room metadata to know whether self-select is enabled.
-	// A metadata fetch failure must fail CLOSED: the membership gate stays
-	// enforced and the join proceeds only for assigned users. We never abort
-	// the join on a metadata error — just log a warning.
-	parentMeta, pmErr := m.natsService.GetRoomMetadataStruct(r.RoomId)
+	// Verify the target is a breakout child of this exact parent session before minting a token.
+	// A lookup failure or mismatch fails CLOSED, so no token is minted.
+	parentMeta, err := m.validateBreakoutChildOfParent(r.RoomId, r.BreakoutRoomId)
+	if err != nil {
+		log.WithError(err).Warn("breakout room validation failed; refusing join")
+		return "", err
+	}
+
 	allowSelfSelect := false
-	if pmErr != nil {
-		log.WithError(pmErr).Warn("failed to load parent room metadata; self-select disabled for this join")
-	} else if parentMeta != nil &&
+	if parentMeta != nil &&
 		parentMeta.RoomFeatures != nil &&
 		parentMeta.RoomFeatures.BreakoutRoomFeatures != nil {
 		allowSelfSelect = parentMeta.RoomFeatures.BreakoutRoomFeatures.AllowSelfSelect

@@ -470,6 +470,13 @@ func (kv memoryKV) PutString(_ context.Context, key, value string) (uint64, erro
 // WatchAll returns a watcher that closes only when the context is canceled or
 // Stop is called, so the room cache keeps its entries for the test run.
 func (kv memoryKV) WatchAll(ctx context.Context, _ ...jetstream.WatchOpt) (jetstream.KeyWatcher, error) {
+	return newOpenKeyWatcher(ctx), nil
+}
+
+// newOpenKeyWatcher returns a watcher that closes only when the context is
+// canceled or Stop is called, so the room cache keeps its entries for the test
+// run.
+func newOpenKeyWatcher(ctx context.Context) jetstream.KeyWatcher {
 	watcher := &openKeyWatcher{
 		updates: make(chan jetstream.KeyValueEntry),
 		done:    make(chan struct{}),
@@ -482,7 +489,7 @@ func (kv memoryKV) WatchAll(ctx context.Context, _ ...jetstream.WatchOpt) (jetst
 		}
 	}()
 
-	return watcher, nil
+	return watcher
 }
 
 type openKeyWatcher struct {

@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,7 +22,9 @@ import (
 	"github.com/mynaparrot/plugnmeet-server/pkg/dbmodels"
 	"github.com/mynaparrot/plugnmeet-server/pkg/helpers"
 	dbservice "github.com/mynaparrot/plugnmeet-server/pkg/services/db"
+	natsservice "github.com/mynaparrot/plugnmeet-server/pkg/services/nats"
 	redisservice "github.com/mynaparrot/plugnmeet-server/pkg/services/redis"
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/redis/go-redis/v9"
 	"github.com/sirupsen/logrus"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -127,6 +132,36 @@ func TestPrepareRoomDbInfoCopiesParentReference(t *testing.T) {
 	if mainInfo.IsBreakoutRoom != 0 || mainInfo.ParentRoomID != "" {
 		t.Fatalf("main room row = (breakout=%d, parent=%q), want (0, \"\")",
 			mainInfo.IsBreakoutRoom, mainInfo.ParentRoomID)
+	}
+}
+
+// TestIsBreakoutChildOfParent locks in the parent-session check that guards
+// joining, ending and reusing a breakout room: a room counts as a child of a
+// parent session only when both the breakout flag and the exact parent
+// reference carried by that session match.
+func TestIsBreakoutChildOfParent(t *testing.T) {
+	ref := helpers.FormatBreakoutParentRoomRef("parent-room", 42)
+
+	tests := []struct {
+		name      string
+		meta      *plugnmeet.RoomMetadata
+		parentRef string
+		want      bool
+	}{
+		{name: "matching breakout child", meta: &plugnmeet.RoomMetadata{IsBreakoutRoom: true, ParentRoomId: ref}, parentRef: ref, want: true},
+		{name: "non-breakout room", meta: &plugnmeet.RoomMetadata{ParentRoomId: ref}, parentRef: ref},
+		{name: "other parent session", meta: &plugnmeet.RoomMetadata{IsBreakoutRoom: true, ParentRoomId: helpers.FormatBreakoutParentRoomRef("parent-room", 43)}, parentRef: ref},
+		{name: "other parent room", meta: &plugnmeet.RoomMetadata{IsBreakoutRoom: true, ParentRoomId: helpers.FormatBreakoutParentRoomRef("other-room", 42)}, parentRef: ref},
+		{name: "empty metadata", meta: nil, parentRef: ref},
+		{name: "empty requested reference", meta: &plugnmeet.RoomMetadata{IsBreakoutRoom: true, ParentRoomId: ref}, parentRef: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isBreakoutChildOfParent(tt.meta, tt.parentRef); got != tt.want {
+				t.Fatalf("isBreakoutChildOfParent() = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -514,5 +549,198 @@ func TestAIAgentSessionSummaryArtifactBreakoutOwnedByParent(t *testing.T) {
 	}
 	if usageMetadata.GetReferenceArtifactId() != summaryArtifact.ArtifactId {
 		t.Fatalf("usage reference artifact = %q, want %q", usageMetadata.GetReferenceArtifactId(), summaryArtifact.ArtifactId)
+	}
+}
+
+// bucketJetStream keeps the key-value entries of each room bucket separate, so
+// a test can hold the info and metadata of a parent room and its breakout child
+// at the same time.
+type bucketJetStream struct {
+	jetstream.JetStream
+	mu       sync.Mutex
+	buckets  map[string]map[string][]byte
+	revision atomic.Uint64
+}
+
+func newBucketJetStream() *bucketJetStream {
+	return &bucketJetStream{buckets: map[string]map[string][]byte{}}
+}
+
+// seedRoom stores the info keys and metadata of one active room.
+func (j *bucketJetStream) seedRoom(t *testing.T, roomId string, tableId uint64, meta *plugnmeet.RoomMetadata) {
+	t.Helper()
+
+	raw, err := protojson.Marshal(meta)
+	if err != nil {
+		t.Fatalf("marshal room metadata: %v", err)
+	}
+
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.buckets[natsservice.ConsolidatedRoomBucketPrefix+roomId] = map[string][]byte{
+		natsservice.RoomInfoKeyPrefix + natsservice.RoomDbTableIdKey: []byte(strconv.FormatUint(tableId, 10)),
+		natsservice.RoomInfoKeyPrefix + natsservice.RoomIdKey:        []byte(roomId),
+		natsservice.RoomInfoKeyPrefix + natsservice.RoomSidKey:       []byte("sid-" + roomId),
+		natsservice.RoomInfoKeyPrefix + natsservice.RoomStatusKey:    []byte(natsservice.RoomStatusActive),
+		natsservice.RoomInfoKeyPrefix + natsservice.RoomMetadataKey:  raw,
+	}
+}
+
+func (j *bucketJetStream) KeyValue(_ context.Context, bucket string) (jetstream.KeyValue, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if _, ok := j.buckets[bucket]; !ok {
+		return nil, jetstream.ErrBucketNotFound
+	}
+	return bucketKV{js: j, bucket: bucket}, nil
+}
+
+func (j *bucketJetStream) CreateOrUpdateKeyValue(_ context.Context, cfg jetstream.KeyValueConfig) (jetstream.KeyValue, error) {
+	j.mu.Lock()
+	if _, ok := j.buckets[cfg.Bucket]; !ok {
+		j.buckets[cfg.Bucket] = map[string][]byte{}
+	}
+	j.mu.Unlock()
+	return bucketKV{js: j, bucket: cfg.Bucket}, nil
+}
+
+func (j *bucketJetStream) Publish(context.Context, string, []byte, ...jetstream.PublishOpt) (*jetstream.PubAck, error) {
+	return &jetstream.PubAck{}, nil
+}
+
+type bucketKV struct {
+	jetstream.KeyValue
+	js     *bucketJetStream
+	bucket string
+}
+
+func (kv bucketKV) Get(_ context.Context, key string) (jetstream.KeyValueEntry, error) {
+	kv.js.mu.Lock()
+	defer kv.js.mu.Unlock()
+	value, ok := kv.js.buckets[kv.bucket][key]
+	if !ok {
+		return nil, jetstream.ErrKeyNotFound
+	}
+	return memoryEntry{raw: value}, nil
+}
+
+func (kv bucketKV) PutString(_ context.Context, key, value string) (uint64, error) {
+	kv.js.mu.Lock()
+	defer kv.js.mu.Unlock()
+	if kv.js.buckets[kv.bucket] == nil {
+		kv.js.buckets[kv.bucket] = map[string][]byte{}
+	}
+	kv.js.buckets[kv.bucket][key] = []byte(value)
+	return kv.js.revision.Add(1), nil
+}
+
+func (kv bucketKV) WatchAll(ctx context.Context, _ ...jetstream.WatchOpt) (jetstream.KeyWatcher, error) {
+	return newOpenKeyWatcher(ctx), nil
+}
+
+func newBreakoutTestNats(t *testing.T, js *bucketJetStream) *natsservice.NatsService {
+	t.Helper()
+
+	ttl := 2 * time.Hour
+	logger := logrus.New()
+	logger.SetLevel(logrus.PanicLevel)
+	return natsservice.New(natsservice.Args{
+		Ctx:    memoryJetStreamContext(t),
+		App:    &config.AppConfig{NatsInfo: config.NatsInfo{DefaultTTL: &ttl}},
+		Js:     js,
+		Logger: logger,
+	})
+}
+
+func newBreakoutTestModel(t *testing.T, js *bucketJetStream) *BreakoutRoomModel {
+	t.Helper()
+
+	ctx := context.Background()
+	ttl := 2 * time.Hour
+	logger := logrus.New()
+	logger.SetLevel(logrus.PanicLevel)
+	app := &config.AppConfig{
+		RedisInfo: connections.RedisInfo{DefaultTTL: &ttl},
+		NatsInfo:  config.NatsInfo{DefaultTTL: &ttl},
+	}
+	return &BreakoutRoomModel{
+		rs:          redisservice.New(redisservice.Args{Ctx: ctx, Rc: newAIAgentTestRedis(t), App: app, Logger: logger}),
+		natsService: newBreakoutTestNats(t, js),
+		logger:      logger.WithField("model", "breakout_room"),
+	}
+}
+
+// seedBreakoutRegistry registers breakoutRoomId under parentRoomId, so the
+// model finds the room in Redis before it verifies the target.
+func seedBreakoutRegistry(t *testing.T, m *BreakoutRoomModel, parentRoomId, breakoutRoomId string) {
+	t.Helper()
+
+	raw, err := protojson.Marshal(&plugnmeet.BreakoutRoom{Id: breakoutRoomId, Users: []*plugnmeet.BreakoutRoomUser{{Id: "user-1", Name: "User One"}}})
+	if err != nil {
+		t.Fatalf("marshal breakout room: %v", err)
+	}
+	if err = m.rs.InsertOrUpdateBreakoutRoom(parentRoomId, breakoutRoomId, raw); err != nil {
+		t.Fatalf("seed breakout room registry: %v", err)
+	}
+}
+
+// breakoutTargetCase is a target that must never be accepted as a breakout
+// room of the parent session under test, shared by the join and end tests.
+type breakoutTargetCase struct {
+	name           string
+	seedParent     bool
+	seedTargetMeta bool
+	targetMeta     *plugnmeet.RoomMetadata
+}
+
+func breakoutTargetCases(expectedRef string) []breakoutTargetCase {
+	return []breakoutTargetCase{
+		{name: "non-breakout target is refused", seedParent: true, seedTargetMeta: true, targetMeta: &plugnmeet.RoomMetadata{RoomTitle: "independent"}},
+		{name: "misparented target is refused", seedParent: true, seedTargetMeta: true, targetMeta: &plugnmeet.RoomMetadata{RoomTitle: "child", IsBreakoutRoom: true, ParentRoomId: helpers.FormatBreakoutParentRoomRef("other-room", 42)}},
+		{name: "other session target is refused", seedParent: true, seedTargetMeta: true, targetMeta: &plugnmeet.RoomMetadata{RoomTitle: "child", IsBreakoutRoom: true, ParentRoomId: helpers.FormatBreakoutParentRoomRef("parent-room", 43)}},
+		{name: "missing target metadata is refused", seedParent: true},
+		{name: "missing parent info is refused", seedTargetMeta: true, targetMeta: &plugnmeet.RoomMetadata{RoomTitle: "child", IsBreakoutRoom: true, ParentRoomId: expectedRef}},
+	}
+}
+
+func TestJoinBreakoutRoomRejectsMismatchedTarget(t *testing.T) {
+	const (
+		parentRoomId  = "parent-room"
+		breakoutId    = "parent-room-1"
+		parentTableId = 42
+	)
+	parentMeta := &plugnmeet.RoomMetadata{
+		RoomTitle:    "parent",
+		RoomFeatures: &plugnmeet.RoomCreateFeatures{BreakoutRoomFeatures: &plugnmeet.BreakoutRoomFeatures{IsActive: true}},
+	}
+
+	tests := breakoutTargetCases(helpers.FormatBreakoutParentRoomRef(parentRoomId, parentTableId))
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			js := newBucketJetStream()
+			if tt.seedParent {
+				js.seedRoom(t, parentRoomId, parentTableId, parentMeta)
+			}
+			if tt.seedTargetMeta {
+				js.seedRoom(t, breakoutId, 43, tt.targetMeta)
+			}
+			m := newBreakoutTestModel(t, js)
+			seedBreakoutRegistry(t, m, parentRoomId, breakoutId)
+
+			// um is left nil: reaching the token mint would panic, so a clean
+			// rejection also proves that no token was created.
+			token, err := m.JoinBreakoutRoom(context.Background(), &plugnmeet.JoinBreakoutRoomReq{
+				RoomId:         parentRoomId,
+				BreakoutRoomId: breakoutId,
+				UserId:         "user-1",
+			}, true)
+			if err == nil {
+				t.Fatalf("JoinBreakoutRoom() error = nil, token = %q, want a rejection", token)
+			}
+			if token != "" {
+				t.Fatalf("JoinBreakoutRoom() token = %q, want no token", token)
+			}
+		})
 	}
 }

@@ -123,6 +123,46 @@ func (m *BreakoutRoomModel) IncreaseBreakoutRoomDuration(r *plugnmeet.IncreaseBr
 	return nil
 }
 
+// isBreakoutChildOfParent reports whether meta describes a breakout room whose parent reference is exactly parentRef.
+// An empty reference never matches.
+func isBreakoutChildOfParent(meta *plugnmeet.RoomMetadata, parentRef string) bool {
+	return parentRef != "" && meta.GetIsBreakoutRoom() && meta.GetParentRoomId() == parentRef
+}
+
+// validateBreakoutChildOfParent verifies that breakoutRoomId is a breakout room of the exact parent session parentRoomId
+// and returns the parent metadata for the caller. Lookup failures fail closed with ErrBkRoomUnexpectedError;
+// a relationship mismatch fails with ErrBkRoomNotFound.
+func (m *BreakoutRoomModel) validateBreakoutChildOfParent(parentRoomId, breakoutRoomId string) (*plugnmeet.RoomMetadata, error) {
+	log := m.logger.WithFields(logrus.Fields{
+		"parentRoomId":   parentRoomId,
+		"breakoutRoomId": breakoutRoomId,
+		"method":         "validateBreakoutChildOfParent",
+	})
+
+	parentInfo, parentMeta, err := m.natsService.GetRoomInfoWithMetadata(parentRoomId)
+	if err != nil {
+		log.WithError(err).Error("failed to load parent room info from nats")
+		return nil, config.ErrBkRoomUnexpectedError
+	}
+	if parentInfo == nil || parentInfo.DbTableId == 0 {
+		log.Error("parent room info not found")
+		return nil, config.ErrBkRoomUnexpectedError
+	}
+
+	targetMeta, err := m.natsService.GetRoomMetadataStruct(breakoutRoomId)
+	if err != nil {
+		log.WithError(err).Error("failed to load breakout room metadata")
+		return nil, config.ErrBkRoomUnexpectedError
+	}
+	expectedParentRef := helpers.FormatBreakoutParentRoomRef(parentRoomId, parentInfo.DbTableId)
+	if !isBreakoutChildOfParent(targetMeta, expectedParentRef) {
+		log.WithField("expectedParentRoomId", expectedParentRef).Warn("breakout room does not belong to the parent room")
+		return nil, config.ErrBkRoomNotFound
+	}
+
+	return parentMeta, nil
+}
+
 // isParentWithActiveBreakouts reports whether the given room metadata describes
 // a parent (non-breakout) room whose breakout rooms are currently active.
 // Such rooms must not be terminated by an empty-close/pause, because their
