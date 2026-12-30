@@ -2,7 +2,9 @@ package config
 
 import (
 	"testing"
+	"time"
 
+	"github.com/goccy/go-yaml"
 	"github.com/mynaparrot/plugnmeet-protocol/connections"
 	"github.com/mynaparrot/plugnmeet-protocol/utils"
 )
@@ -172,6 +174,69 @@ func TestValidateRedisInfo(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDatabaseInfoYAMLSQLite(t *testing.T) {
+	t.Run("sqlite settings are unmarshalled", func(t *testing.T) {
+		const raw = `
+database_info:
+  driver_name: sqlite
+  db: ./data/plugnmeet.db
+  prefix: pnm_
+  max_open_conns: 4
+  sqlite:
+    journal_mode: WAL
+    busy_timeout: 5s
+    foreign_keys: true
+    synchronous: NORMAL
+    txlock: immediate
+`
+		var cnf AppConfig
+		if err := yaml.Unmarshal([]byte(raw), &cnf); err != nil {
+			t.Fatalf("yaml.Unmarshal: %v", err)
+		}
+		if cnf.DatabaseInfo.Driver() != connections.DriverNameSQLite {
+			t.Fatalf("Driver = %q, want %q", cnf.DatabaseInfo.Driver(), connections.DriverNameSQLite)
+		}
+		if cnf.DatabaseInfo.DBName != "./data/plugnmeet.db" {
+			t.Fatalf("DBName = %q", cnf.DatabaseInfo.DBName)
+		}
+		if cnf.DatabaseInfo.Prefix != "pnm_" {
+			t.Fatalf("Prefix = %q", cnf.DatabaseInfo.Prefix)
+		}
+		if cnf.DatabaseInfo.MaxOpenConns == nil || *cnf.DatabaseInfo.MaxOpenConns != 4 {
+			t.Fatalf("MaxOpenConns = %v", cnf.DatabaseInfo.MaxOpenConns)
+		}
+		s := cnf.DatabaseInfo.SQLite
+		if s == nil {
+			t.Fatal("SQLite settings are nil")
+		}
+		if s.JournalMode == nil || *s.JournalMode != "WAL" {
+			t.Fatalf("JournalMode = %v", s.JournalMode)
+		}
+		if s.BusyTimeout == nil || *s.BusyTimeout != 5*time.Second {
+			t.Fatalf("BusyTimeout = %v", s.BusyTimeout)
+		}
+		if s.ForeignKeys == nil || !*s.ForeignKeys {
+			t.Fatalf("ForeignKeys = %v", s.ForeignKeys)
+		}
+		if s.Synchronous == nil || *s.Synchronous != "NORMAL" {
+			t.Fatalf("Synchronous = %v", s.Synchronous)
+		}
+		if s.TxLock == nil || *s.TxLock != "immediate" {
+			t.Fatalf("TxLock = %v", s.TxLock)
+		}
+	})
+
+	t.Run("empty driver_name defaults to mysql", func(t *testing.T) {
+		var cnf AppConfig
+		if err := yaml.Unmarshal([]byte("database_info:\n  host: localhost\n  port: 3306\n  db: plugnmeet\n"), &cnf); err != nil {
+			t.Fatalf("yaml.Unmarshal: %v", err)
+		}
+		if got := cnf.DatabaseInfo.Driver(); got != connections.DriverNameMySQL {
+			t.Fatalf("Driver = %q, want %q", got, connections.DriverNameMySQL)
+		}
+	})
 }
 
 func TestValidateDatabaseInfo(t *testing.T) {

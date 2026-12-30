@@ -137,12 +137,16 @@ redis_info:
 #    - localhost:7002
 
 database_info:
-  # Currently supports only MySQL/MariaDB. More options may be added in the future.
+  # Database driver to use: "mysql" (default, MySQL/MariaDB) or "sqlite".
+  # More drivers may be added in the future.
   driver_name: mysql
+  # MySQL/MariaDB connection settings (ignored when driver_name is "sqlite").
   host: db
   port: 3306
   username: "root"
   password: "12345"
+  # Database name. For SQLite this is the database file path, e.g.
+  # "./data/plugnmeet.db" (it may also be ":memory:" or a "file:" URI).
   db: "plugnmeet"
   prefix: "pnm_"
   # Character set: https://github.com/go-sql-driver/mysql?tab=readme-ov-file#charset
@@ -151,14 +155,32 @@ database_info:
   loc: "UTC"
   # Maximum connection lifetime. Default is 4 minutes.
   conn_max_lifetime: 4m
-  # Maximum number of open connections. Default is 10.
+  # Maximum number of open connections. Default is 10 for MySQL/MariaDB and
+  # 1 for SQLite (a single writer avoids "database is locked" errors).
   max_open_conns: 10
-  # Connection timeout. Default is 3s.
+  # Connection timeout. Default is 3s. (MySQL/MariaDB only.)
   connect_timeout: 3s
-  # Read/write timeout, disabled by default.
+  # Read/write timeout, disabled by default. (MySQL/MariaDB only.)
   # read_timeout: 60s
   # write_timeout: 60s
-  # Optional Read Replicas
+  # Optional SQLite settings (used only when driver_name is "sqlite").
+  # SQLite ignores host, port, username, password, charset, loc and the
+  # connect/read/write timeouts above; "db" must be set to the database path.
+  # Replicas and failover are not supported with SQLite.
+  # sqlite:
+  #   # Journal mode: DELETE, TRUNCATE, PERSIST, MEMORY, WAL or OFF.
+  #   # Default: WAL.
+  #   journal_mode: "WAL"
+  #   # Busy timeout, must be at least 1ms. Default: 5s.
+  #   busy_timeout: 5s
+  #   # Enforce foreign key constraints. Default: true.
+  #   foreign_keys: true
+  #   # Synchronous mode: OFF, NORMAL, FULL or EXTRA. Default: NORMAL.
+  #   synchronous: "NORMAL"
+  #   # Transaction lock mode: DEFERRED, IMMEDIATE or EXCLUSIVE.
+  #   # Default: immediate.
+  #   txlock: "immediate"
+  # Optional Read Replicas (MySQL/MariaDB only)
 #  replicas:
 #    - host: "replica-db-host-1"
 #      port: 3306
