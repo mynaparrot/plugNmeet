@@ -106,3 +106,42 @@ func TestUpdateRoomTemplateRejectsDisabled(t *testing.T) {
 		t.Fatalf("TemplateFeatures changed after rejection: %+v", got)
 	}
 }
+
+func TestUpdateRoomTemplateRejectsBlankTemplateId(t *testing.T) {
+	tests := []struct {
+		name       string
+		templateId string
+	}{
+		{name: "empty template id", templateId: ""},
+		{name: "whitespace-only template id", templateId: " \t\n "},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			meta := &plugnmeet.RoomMetadata{RoomFeatures: &plugnmeet.RoomCreateFeatures{
+				TemplateFeatures: &plugnmeet.TemplateFeatures{
+					TemplateId:   "old",
+					LockForUsers: true,
+					Revision:     7,
+				},
+			}}
+			m, js := newRoomFeaturesTestModel(t, meta)
+
+			code, err := m.UpdateRoomTemplate(&plugnmeet.UpdateRoomTemplateReq{RoomId: "room-1", TemplateId: tt.templateId})
+			if !errors.Is(err, config.ErrRoomInvalidRequest) {
+				t.Fatalf("err = %v, want %v", err, config.ErrRoomInvalidRequest)
+			}
+			if code != plugnmeet.StatusCode_INVALID_PARAMETERS {
+				t.Fatalf("status code = %v, want %v", code, plugnmeet.StatusCode_INVALID_PARAMETERS)
+			}
+
+			if writes := js.revision.Load(); writes != 0 {
+				t.Fatalf("metadata was written %d time(s), want no update", writes)
+			}
+			got := storedRoomMetadata(t, js).GetRoomFeatures().GetTemplateFeatures()
+			if got.GetTemplateId() != "old" || got.GetRevision() != 7 || !got.GetLockForUsers() {
+				t.Fatalf("TemplateFeatures changed after rejection: %+v", got)
+			}
+		})
+	}
+}

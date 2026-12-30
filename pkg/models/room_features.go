@@ -2,6 +2,7 @@ package models
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,6 +54,11 @@ func (m *RoomModel) UpdateRoomTemplate(r *plugnmeet.UpdateRoomTemplateReq) (plug
 		"roomId": r.RoomId,
 		"method": "UpdateRoomTemplate",
 	})
+
+	if strings.TrimSpace(r.TemplateId) == "" {
+		log.Warnln("template id is empty")
+		return plugnmeet.StatusCode_INVALID_PARAMETERS, config.ErrRoomInvalidRequest
+	}
 
 	roomMeta, err := m.natsService.GetRoomMetadataStruct(r.RoomId)
 	if err != nil {
