@@ -505,7 +505,7 @@ insights:
       id: "default-gemini-creds"
       options:
         # Model used for the bidirectional realtime session (audio in and out).
-        realtime_model: "gemini-4-live"
+        realtime_model: "gemini-live-1"
         # Text model used for rolling conversation summarization and at room end to refine the AI_AGENT_SESSION_SUMMARY artifact.
         # Leave it unset to use the deterministic local summary without LLM synthesis.
         summarize_model: "gemini-3.1-flash-lite"
@@ -541,6 +541,9 @@ insights:
           image_input_price_per_million_tokens: 1.00  # Image / video input
           output_price_per_million_tokens: 4.50       # Text & thinking output
           audio_output_price_per_million_tokens: 12.00 # Audio output
+          cached_input_price_per_million_tokens: 0.0375
+          audio_cached_input_price_per_million_tokens: 0.15
+          image_cached_input_price_per_million_tokens: 0.05
         summarize_model:
           input_price_per_million_tokens: 0.25
           output_price_per_million_tokens: 1.50
