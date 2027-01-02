@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.7.0](https://github.com/mynaparrot/plugNmeet/compare/v2.6.1...v2.7.0) (2027-01-02)
+
+
+### Features
+
+* Room-Level TemplateSettings ([d062e26](https://github.com/mynaparrot/plugNmeet/commit/d062e2613230600eefa1e496150d9dff6bf45970))
+
+
+### Bug Fixes
+
+* increase xAi default rolling summary `context_window` to `24` ([43c85e3](https://github.com/mynaparrot/plugNmeet/commit/43c85e32906c0c95247811e1f45c57fd96d158c2))
+* **nats:** prevent cross-room reply-subject injection ([8d6e795](https://github.com/mynaparrot/plugNmeet/commit/8d6e795bcf4ec423d3ca1293b9374dde0c1df2c1))
+* prevent to send empty template id ([d94f642](https://github.com/mynaparrot/plugNmeet/commit/d94f642d40c7954c9cc64ea8825ecec0dab09593))
+* use default model `gemini-live-1` as it has caching pricing ([1b5fb8e](https://github.com/mynaparrot/plugNmeet/commit/1b5fb8eaebd4cc472abfce76b694f0cc99fa23e4))
+* validate parent-child room relationships ([604a132](https://github.com/mynaparrot/plugNmeet/commit/604a132cf0a1e7834eae565b578fdc300468e4d2))
+
 ## [2.6.1](https://github.com/mynaparrot/plugNmeet/compare/v2.6.0...v2.6.1) (2026-12-26)
 
 
