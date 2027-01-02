@@ -229,8 +229,8 @@ github.com/molecule-man/go-brrr v1.3.2-0.20261101111244-7f3bd1ff320b h1:nmBjbied
 github.com/molecule-man/go-brrr v1.3.2-0.20261101111244-7f3bd1ff320b/go.mod h1:7ybW6/7gA3oKY45jOfVNjSJDtrr6ea4tzbsTkjmQDC4=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
-github.com/mynaparrot/plugnmeet-insights v0.0.0-20270101212514-88c47bc106c3 h1:3vyFIFrxud1STBX378PSHjIOj5DYVAgFfTK0sXf+niw=
-github.com/mynaparrot/plugnmeet-insights v0.0.0-20270101212514-88c47bc106c3/go.mod h1:rWHlSuDZK2VUgWnFkrg1VfkM+JwqGVxQuCJmdEYXkuY=
+github.com/mynaparrot/plugnmeet-insights v0.0.0-20270102122419-bb2dd950ab92 h1:k+uGnAK9cOTdQJJk7uVN3OCpprcG+7EpZJHy+5yqOnw=
+github.com/mynaparrot/plugnmeet-insights v0.0.0-20270102122419-bb2dd950ab92/go.mod h1:rWHlSuDZK2VUgWnFkrg1VfkM+JwqGVxQuCJmdEYXkuY=
 github.com/mynaparrot/plugnmeet-protocol v1.7.1-0.20261229230805-bb0bdb0237dc h1:EWEsEL2QBueg3Mvdb21eFxaMRIwDRJAYzRHcmwcHx+Q=
 github.com/mynaparrot/plugnmeet-protocol v1.7.1-0.20261229230805-bb0bdb0237dc/go.mod h1:NVh2wi70QOwTVf+x19z8khEyzItgkwdSL8lr0e+85I4=
 github.com/nats-io/jwt/v2 v2.9.1 h1:LR8ZF+fcRyMva3mhD9hPbS2biOY00lltFwEWTKGB82E=
